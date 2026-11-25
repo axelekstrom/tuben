@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TubeN — Vocal Tract Tube Modeling &amp; Vowel Synthesis</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <h1>TubeN</h1>
+          <span class="subtitle">Vocal Tract Tube Modeling, Acoustic Transfer Function &amp; Synthesis</span>
+        </div>
+        <div class="header-controls">
+          <label class="control-pill" title="Number of formants to extract (1–5)">
+            <span>Formants</span>
+            <select id="num-formants">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4" selected>4</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <label class="control-pill" title="Acoustic model">
+            <span>Model</span>
+            <select id="acoustic-model">
+              <option value="lossy" selected>Lossy (Fant 1972)</option>
+              <option value="lossless">Lossless (LF 1975)</option>
+            </select>
+          </label>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="sidebar">
+          <section class="card">
+            <h2 class="card-title">Tube Editor</h2>
+            <div class="btn-grid-2">
+              <button id="btn-add" class="btn btn-primary">Add</button>
+              <button id="btn-remove" class="btn">Remove</button>
+              <button id="btn-alter" class="btn">Alter</button>
+              <button id="btn-obliviate" class="btn btn-danger">Obliviate</button>
+            </div>
+
+            <div class="scale-row">
+              <label for="scale-factor" class="sr-only">Scale factor</label>
+              <div class="spin-wrap">
+                <input
+                  id="scale-factor"
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  max="5.0"
+                  value="1.0"
+                  aria-label="Scale factor"
+                />
+                <span class="spin-suffix">×</span>
+              </div>
+              <button id="btn-scale" class="btn">Scale</button>
+            </div>
+
+            <div class="btn-grid-2">
+              <button id="btn-load" class="btn">Load .txt</button>
+              <button id="btn-save" class="btn">Save .txt</button>
+              <input id="file-input" type="file" accept=".txt,.csv,text/plain" hidden />
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 class="card-title">Examples</h2>
+            <div class="preset-group">
+              <span class="preset-label">4-Tube (Table 1, 2-6-6-2 cm)</span>
+              <div class="btn-grid-3">
+                <button class="btn btn-preset" data-group="four-tube" data-vowel="a">[a]</button>
+                <button class="btn btn-preset" data-group="four-tube" data-vowel="i">[i]</button>
+                <button class="btn btn-preset" data-group="four-tube" data-vowel="u">[u]</button>
+              </div>
+            </div>
+            <div class="preset-group">
+              <span class="preset-label">Fant (1970) Paper Models</span>
+              <div class="btn-grid-3">
+                <button class="btn btn-preset" data-group="fant-1970" data-vowel="a">[a]</button>
+                <button class="btn btn-preset" data-group="fant-1970" data-vowel="i">[i]</button>
+                <button class="btn btn-preset" data-group="fant-1970" data-vowel="u">[u]</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 class="card-title">Synthesis &amp; Plots</h2>
+            <div class="stack-col">
+              <div class="sound-row">
+                <button id="btn-play" class="btn btn-icon" title="Play synthesized 1 s vowel (f0 = 100 Hz)">▶ Play</button>
+                <button id="btn-generate" class="btn btn-accent">Generate Sound</button>
+              </div>
+              <button id="btn-illustrate" class="btn">Illustrate</button>
+            </div>
+            <p class="hint">Static vowel: 1.0 s, f₀ = 100 Hz, 16 kHz PCM WAV (hh-mm-ss.wav).</p>
+          </section>
+        </aside>
+
+        <section class="main-panels">
+          <div class="top-row">
+            <div class="card schematic-card">
+              <div class="card-head">
+                <h2 class="card-title">Vocal Tract Schematic</h2>
+                <span class="orientation-badge">Lips (0 cm) → Glottis · Click section to select · Arrows ±0.1</span>
+              </div>
+              <div id="schematic-container" class="schematic-box" tabindex="0"></div>
+            </div>
+
+            <div class="card info-card">
+              <h2 class="card-title">Operational Information</h2>
+              <div id="status-box" class="status-box">Ready.</div>
+
+              <div class="sub-head">Predicted Formants</div>
+              <table class="data-table" id="formant-table">
+                <thead>
+                  <tr>
+                    <th>Formant</th>
+                    <th>Freq (Hz)</th>
+                    <th>BW (Hz)</th>
+                    <th>Gain (dB)</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+
+              <div class="sub-head">Sections (<span id="sec-count">0</span> · <span id="total-len">0.0</span> cm)</div>
+              <div class="sections-scroll">
+                <table class="data-table" id="section-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Length (cm)</th>
+                      <th>Area (cm²)</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card plot-card">
+            <canvas id="transfer-canvas" class="plot-canvas"></canvas>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Add / Alter Modal -->
+    <div id="section-modal" class="modal-backdrop" hidden>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="section-modal-title">
+        <div class="modal-head">
+          <h3 id="section-modal-title">Add Tube Section(s)</h3>
+          <button type="button" class="modal-close" data-close="section-modal" aria-label="Close">×</button>
+        </div>
+        <form id="section-form" class="modal-body">
+          <p id="section-modal-hint" class="modal-hint">
+            Enter a single value or comma-separated values (inserted after selected section, or at glottis end).
+          </p>
+          <label class="field">
+            <span>Length(s) in cm</span>
+            <input id="input-lengths" type="text" placeholder="e.g. 2, 6, 6, 2" required />
+          </label>
+          <label class="field">
+            <span>Area(s) in cm²</span>
+            <input id="input-areas" type="text" placeholder="e.g. 2.0, 5.0, 0.2, 2.0" required />
+          </label>
+          <p id="section-form-error" class="form-error" hidden></p>
+          <div class="modal-actions">
+            <button type="button" class="btn" data-close="section-modal">Cancel</button>
+            <button type="submit" class="btn btn-primary">Apply</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Illustrate Modal -->
+    <div id="illustrate-modal" class="modal-backdrop" hidden>
+      <div class="modal-dialog modal-wide" role="dialog" aria-modal="true" aria-labelledby="illustrate-title">
+        <div class="modal-head">
+          <h3 id="illustrate-title">TubeN Illustration</h3>
+          <div class="illustrate-toolbar">
+            <label class="chk"><input type="checkbox" id="chk-tube" checked /> Tube</label>
+            <label class="chk"><input type="checkbox" id="chk-peak" checked /> Peak Function</label>
+            <label class="chk"><input type="checkbox" id="chk-transfer" checked /> Transfer Function</label>
+            <button id="btn-save-png" class="btn btn-primary">Save PNG</button>
+            <button type="button" class="modal-close" data-close="illustrate-modal" aria-label="Close">×</button>
+          </div>
+        </div>
+        <div class="modal-body illustrate-body">
+          <canvas id="illustrate-canvas" class="illustrate-canvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
