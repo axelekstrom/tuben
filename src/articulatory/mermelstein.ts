@@ -308,10 +308,44 @@ export function resampleSections(sections: TubeSection[], n: number): TubeSectio
   return out;
 }
 
-export function mermelsteinTubes(p: MermelsteinParams, n = 20): { geometry: MermelsteinGeometry; raw: TubeSection[]; tubes: TubeSection[] } {
+export interface MermelsteinLengthOptions {
+  /** Target total vocal-tract length in cm (null/undefined = natural length of the posture). */
+  targetLength?: number | null;
+  /**
+   * true (default): whole-anatomy scaling, i.e. all linear dimensions scale by
+   * s = target/natural, so section lengths scale by s and areas by s².
+   * false: length only, so section lengths scale by s and areas are unchanged.
+   */
+  scaleAreas?: boolean;
+}
+
+export const LENGTH_RANGE: [number, number, number] = [10, 22, 0.1];
+export const LENGTH_PRESETS = { child: 12, female: 14.5, male: 17.5 } as const;
+
+export interface MermelsteinResult {
+  geometry: MermelsteinGeometry; // unscaled (natural) geometry; draw with `scale` about the glottis
+  raw: TubeSection[];            // scaled raw area function (lips → glottis)
+  tubes: TubeSection[];          // scaled, resampled into n equal tubes
+  naturalLength: number;         // cm, before scaling
+  length: number;                // cm, after scaling (= target when given)
+  scale: number;                 // linear factor s
+  areaScale: number;             // s² or 1
+}
+
+export function mermelsteinTubes(
+  p: MermelsteinParams,
+  n = 20,
+  opts: MermelsteinLengthOptions = {}
+): MermelsteinResult {
   const geometry = buildGeometry(p);
-  const raw = areaFunction(geometry);
-  return { geometry, raw, tubes: resampleSections(raw, Math.max(2, Math.round(n))) };
+  const natural = areaFunction(geometry);
+  const naturalLength = natural.reduce((a, x) => a + x.length, 0);
+  const target = opts.targetLength;
+  const scale = target && target > 0 && naturalLength > 0 ? target / naturalLength : 1;
+  const areaScale = opts.scaleAreas === false ? 1 : scale * scale;
+  const raw = natural.map((x) => ({ length: x.length * scale, area: Math.max(MIN_AREA, x.area * areaScale) }));
+  const tubes = resampleSections(raw, Math.max(2, Math.round(n)));
+  return { geometry, raw, tubes, naturalLength, length: naturalLength * scale, scale, areaScale };
 }
 
 export interface TubeBoundary {
@@ -368,4 +402,27 @@ export function tubeBoundaries(g: MermelsteinGeometry, n: number): TubeBoundary[
     out.push({ a: lerp(r0.a, r1.a, t), b: lerp(r0.b, r1.b, t), m: lerp(r0.m, r1.m, t), s: target });
   }
   return out;
+}
+
+/** Uniformly scale a geometry about an anchor (default: the glottis) for drawing. */
+export function scaleGeometry(g: MermelsteinGeometry, s: number, anchor: Pt = g.glottis): MermelsteinGeometry {
+  if (s === 1) return g;
+  const T = (p: Pt): Pt => ({ x: anchor.x + (p.x - anchor.x) * s, y: anchor.y + (p.y - anchor.y) * s });
+  return {
+    outer: g.outer.map(T),
+    inner: g.inner.map(T),
+    tongueCentre: T(g.tongueCentre),
+    tongueRadius: g.tongueRadius * s,
+    jawPivot: T(g.jawPivot),
+    lowerIncisor: T(g.lowerIncisor),
+    gridLines: g.gridLines.map((l) => ({ ...l, a: T(l.a), b: T(l.b), d: l.d * s })),
+    glottis: T(g.glottis),
+    lipEnd: anchor.x + (g.lipEnd - anchor.x) * s
+  };
+}
+
+/** Section boundaries for a scaled tract: computed on the natural geometry, then scaled. */
+export function scaledTubeBoundaries(g: MermelsteinGeometry, n: number, s: number, anchor: Pt = g.glottis): TubeBoundary[] {
+  const T = (p: Pt): Pt => ({ x: anchor.x + (p.x - anchor.x) * s, y: anchor.y + (p.y - anchor.y) * s });
+  return tubeBoundaries(g, n).map((b) => ({ a: T(b.a), b: T(b.b), m: T(b.m), s: b.s * s }));
 }

@@ -242,6 +242,22 @@
             </div>
             <canvas id="artic-canvas" class="artic-canvas"></canvas>
             <div id="artic-info" class="contour-readout"></div>
+            <div class="artic-length">
+              <label class="slider-field">
+                <span>Total length (cm) <output id="out-artic-length"></output></span>
+                <span class="artic-length-row">
+                  <input type="range" id="in-artic-length" min="10" max="22" step="0.1" />
+                  <input type="number" id="num-artic-length" min="10" max="22" step="0.1" />
+                </span>
+              </label>
+              <div class="artic-length-presets">
+                <button class="btn btn-small" id="btn-artic-natural" type="button" title="Use the posture's own length">Natural</button>
+                <button class="btn btn-small" data-artic-length="12" type="button">Child 12</button>
+                <button class="btn btn-small" data-artic-length="14.5" type="button">Female 14.5</button>
+                <button class="btn btn-small" data-artic-length="17.5" type="button">Male 17.5</button>
+              </div>
+              <label class="chk" title="On: whole-anatomy scaling (lengths × s, areas × s²). Off: lengths only (areas unchanged)."><input type="checkbox" id="chk-artic-scale-areas" checked /> Scale cross-sections too</label>
+            </div>
             <div class="artic-send-row">
               <label class="mini-select">Tubes <input id="artic-ntubes" type="number" min="4" max="60" step="1" value="20" /></label>
               <label class="chk" title="Update the tube editor continuously while moving sliders"><input type="checkbox" id="artic-live" /> Live link</label>

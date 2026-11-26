@@ -5,7 +5,7 @@ import { computeKellyLochbaum, makeKLTract, resampleAreaFunction } from '../src/
 import { computeSondhiSchroeter } from '../src/acoustics/sondhiSchroeter';
 import { fft } from '../src/acoustics/fft';
 import { FANT_1970_PRESETS } from '../src/acoustics/presets';
-import { MERMELSTEIN_PRESETS, mermelsteinTubes, resampleSections, tubeBoundaries } from '../src/articulatory/mermelstein';
+import { MERMELSTEIN_PRESETS, mermelsteinTubes, resampleSections, tubeBoundaries, scaledTubeBoundaries, LENGTH_PRESETS } from '../src/articulatory/mermelstein';
 import { compareModels, comparisonCsv } from '../src/ui/comparePanel';
 import { synthesizeKL, resampleSinc, DEFAULT_SYNTH_SETTINGS } from '../src/acoustics/synth';
 
@@ -187,6 +187,50 @@ describe('Mermelstein N-tube drawing support', () => {
         for (let i = 1; i <= n; i++) expect(Math.hypot(b[i].m.x - b[i - 1].m.x, b[i].m.y - b[i - 1].m.y)).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+describe('Mermelstein total-length scaling', () => {
+  const F = (tubes: TubeSection[]) => computeAcoustics(tubes, { model: 'lossy', numFormants: 3 }).formants.map((f) => f.frequency);
+  it('total length equals the target for raw and resampled tubes (both scaling modes)', () => {
+    for (const k of ['neutral', 'i', 'a', 'u'] as const) {
+      for (const target of [10, LENGTH_PRESETS.child, LENGTH_PRESETS.female, 14, LENGTH_PRESETS.male, 22]) {
+        for (const scaleAreas of [true, false]) {
+          const r = mermelsteinTubes(MERMELSTEIN_PRESETS[k], 20, { targetLength: target, scaleAreas });
+          expect(r.length).toBeCloseTo(target, 9);
+          expect(r.raw.reduce((s, x) => s + x.length, 0)).toBeCloseTo(target, 9);
+          expect(r.tubes.reduce((s, x) => s + x.length, 0)).toBeCloseTo(target, 2);
+          expect(r.tubes.length).toBe(20);
+        }
+      }
+    }
+  });
+  it('natural length is unchanged without a target; areas scale by s² only when requested', () => {
+    const nat = mermelsteinTubes(MERMELSTEIN_PRESETS.neutral, 20);
+    expect(nat.scale).toBe(1);
+    expect(nat.length).toBeCloseTo(nat.naturalLength, 9);
+    const s = 12 / nat.naturalLength;
+    const whole = mermelsteinTubes(MERMELSTEIN_PRESETS.neutral, 20, { targetLength: 12 });
+    const lenOnly = mermelsteinTubes(MERMELSTEIN_PRESETS.neutral, 20, { targetLength: 12, scaleAreas: false });
+    whole.raw.forEach((x, i) => expect(x.area).toBeCloseTo(Math.max(0.05, nat.raw[i].area * s * s), 9));
+    lenOnly.raw.forEach((x, i) => expect(x.area).toBeCloseTo(nat.raw[i].area, 9));
+  });
+  it('formants scale inversely with length: 2/3 length ⇒ ≈ 1.5 × F1–F3', () => {
+    for (const scaleAreas of [true, false]) {
+      const nat = mermelsteinTubes(MERMELSTEIN_PRESETS.neutral, 20);
+      const short = mermelsteinTubes(MERMELSTEIN_PRESETS.neutral, 20, { targetLength: (2 / 3) * nat.naturalLength, scaleAreas });
+      const f0 = F(nat.tubes);
+      const f1 = F(short.tubes);
+      // losses / wall resonance make F1 deviate most from the ideal ratio
+      f1.forEach((f, i) => expect(Math.abs(f / f0[i] - 1.5)).toBeLessThan(i === 0 ? 0.15 : 0.08));
+    }
+  });
+  it('scaled drawing boundaries span the target length', () => {
+    const r = mermelsteinTubes(MERMELSTEIN_PRESETS.a, 20, { targetLength: 14 });
+    const b = scaledTubeBoundaries(r.geometry, 20, r.scale);
+    expect(b.length).toBe(21);
+    expect(b[20].s).toBeCloseTo(14, 9);
+    expect(b[0].m.y).toBeCloseTo(r.geometry.glottis.y, 9); // anchored at the glottis
   });
 });
 
