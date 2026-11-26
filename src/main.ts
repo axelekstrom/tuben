@@ -14,7 +14,8 @@ import {
   type SynthSettings
 } from './acoustics/synth';
 import { getContourPreset, makeContourFn } from './acoustics/contour';
-import { formatTubeFile, parseTubeFile, sanitizeSynthSettings } from './io/files';
+import { sanitizeSynthSettings } from './io/files';
+import { initRearrangeableLayout } from './ui/layout';
 import { ContourEditor } from './ui/contourEditor';
 import { renderIllustrationCanvas, renderTransferPlot } from './ui/plots';
 import { renderTubeSchematic } from './ui/schematic';
@@ -49,8 +50,6 @@ const formantTableBody = document.querySelector('#formant-table tbody') as HTMLT
 const sectionTableBody = document.querySelector('#section-table tbody') as HTMLTableSectionElement;
 const secCountEl = document.getElementById('sec-count') as HTMLSpanElement;
 const totalLenEl = document.getElementById('total-len') as HTMLSpanElement;
-const scaleInput = document.getElementById('scale-factor') as HTMLInputElement;
-const fileInput = document.getElementById('file-input') as HTMLInputElement;
 
 const sectionModal = document.getElementById('section-modal') as HTMLDivElement;
 const sectionModalTitle = document.getElementById('section-modal-title') as HTMLHeadingElement;
@@ -170,7 +169,7 @@ function recomputeAndRender(customStatus?: string): void {
   });
 
   // Transfer plot
-  const plotW = Math.max(360, transferCanvas.clientWidth || 860);
+  const plotW = Math.max(200, transferCanvas.clientWidth || 860);
   renderTransferPlot(transferCanvas, state.acoustics, plotW, 260);
 
   if (customStatus) {
@@ -345,56 +344,6 @@ document.getElementById('btn-obliviate')?.addEventListener('click', () => {
   recomputeAndRender('Obliviate! All tube sections have been cleared.');
 });
 
-document.getElementById('btn-scale')?.addEventListener('click', () => {
-  if (state.sections.length === 0) {
-    setStatus('Load or add a tube before scaling.');
-    return;
-  }
-  const factor = Number(scaleInput.value);
-  if (!Number.isFinite(factor) || factor <= 0) {
-    setStatus('Scale factor must be a positive number.');
-    return;
-  }
-  state.sections = state.sections.map((s) => ({
-    length: Math.max(0.05, Number((s.length * factor).toFixed(3))),
-    area: Math.max(0.02, Number((s.area * factor).toFixed(3)))
-  }));
-  state.activePresetId = null;
-  recomputeAndRender(`Scaled all tube sections linearly by ${factor}×.`);
-});
-
-document.getElementById('btn-load')?.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', async () => {
-  const file = fileInput.files?.[0];
-  if (!file) return;
-  try {
-    const text = await file.text();
-    const parsed = parseTubeFile(text);
-    state.sections = parsed.sections;
-    state.selectedIndex = null;
-    state.activePresetId = null;
-    if (parsed.synth) applySynthSettings(parsed.synth);
-    recomputeAndRender(
-      `Loaded ${state.sections.length} section(s) from "${file.name}"` +
-        (parsed.synth ? ' with synthesis settings.' : ' (no synthesis settings; kept current).')
-    );
-  } catch (err) {
-    setStatus(`Load error: ${(err as Error).message}`);
-  } finally {
-    fileInput.value = '';
-  }
-});
-
-document.getElementById('btn-save')?.addEventListener('click', () => {
-  if (state.sections.length === 0) {
-    setStatus('Nothing to save — tube is empty.');
-    return;
-  }
-  const txt = formatTubeFile(state.sections, state.synth);
-  downloadBlob(new Blob([txt], { type: 'text/plain;charset=utf-8' }), 'tuben-sequence.txt');
-  setStatus(`Saved ${state.sections.length} section(s) to tuben-sequence.txt.`);
-});
-
 document.querySelectorAll<HTMLButtonElement>('.btn-preset').forEach((btn) => {
   btn.addEventListener('click', () => {
     const group = btn.dataset.group;
@@ -505,7 +454,7 @@ window.addEventListener('keydown', (ev) => {
 // Resize listener for crisp transfer plot
 const resizeObserver = new ResizeObserver(() => {
   if (state.acoustics) {
-    const w = Math.max(360, transferCanvas.clientWidth || 860);
+    const w = Math.max(200, transferCanvas.clientWidth || 860);
     renderTransferPlot(transferCanvas, state.acoustics, w, 260);
   }
 });
@@ -606,10 +555,22 @@ selContour.addEventListener('change', () => {
 });
 
 const contourResize = new ResizeObserver(() => {
-  contourEditor.resize(Math.max(280, contourCanvas.clientWidth || 600), 190);
+  contourEditor.resize(Math.max(200, contourCanvas.clientWidth || 600), 190);
 });
 contourResize.observe(contourCanvas);
 updateSynthOutputs();
+
+// ---- Rearrangeable panels ----
+function redrawAfterLayout(): void {
+  const w = Math.max(200, transferCanvas.clientWidth || 860);
+  renderTransferPlot(transferCanvas, state.acoustics, w, 260);
+  contourEditor.resize(Math.max(200, contourCanvas.clientWidth || 600), 190);
+}
+const layout = initRearrangeableLayout(document.getElementById('workspace') as HTMLElement, redrawAfterLayout);
+document.getElementById('btn-reset-layout')?.addEventListener('click', () => {
+  layout.reset();
+  setStatus('Panel layout reset to default.');
+});
 
 // Boot with [i] example (or URL query param ?preset=...)
 const params = new URLSearchParams(window.location.search);

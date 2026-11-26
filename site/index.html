@@ -3,9 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
     <title>TubeN Online — Vocal Tract Tube Modeling &amp; Vowel Synthesis</title>
-    <script type="module" crossorigin src="./assets/index-CcgpMHZU.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DEg5qNDx.css">
+    <script type="module" crossorigin src="./assets/index-B-SD-qFQ.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BT5DrlSw.css">
   </head>
   <body>
     <div class="app-shell">
@@ -15,6 +16,7 @@
           <span class="subtitle">Vocal Tract Tube Modeling, Acoustic Transfer Function &amp; Synthesis</span>
         </div>
         <div class="header-controls">
+          <button id="btn-reset-layout" class="link-btn" type="button" title="Restore the default panel arrangement">Reset layout</button>
           <label class="control-pill" title="Number of formants to extract (1–5)">
             <span>Formants</span>
             <select id="num-formants">
@@ -35,43 +37,26 @@
         </div>
       </header>
 
-      <main class="workspace">
-        <aside class="sidebar">
-          <section class="card">
-            <h2 class="card-title">Tube Editor</h2>
+      <main class="workspace" id="workspace">
+        <div class="layout-col col-left" data-col="left">
+          <section class="card" data-card-id="tube-editor">
+            <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
+              <h2 class="card-title">Tube Editor</h2>
+            </div>
             <div class="btn-grid-2">
               <button id="btn-add" class="btn btn-primary">Add</button>
               <button id="btn-remove" class="btn">Remove</button>
               <button id="btn-alter" class="btn">Alter</button>
               <button id="btn-obliviate" class="btn btn-danger">Obliviate</button>
             </div>
-
-            <div class="scale-row">
-              <label for="scale-factor" class="sr-only">Scale factor</label>
-              <div class="spin-wrap">
-                <input
-                  id="scale-factor"
-                  type="number"
-                  step="0.1"
-                  min="0.1"
-                  max="5.0"
-                  value="1.0"
-                  aria-label="Scale factor"
-                />
-                <span class="spin-suffix">×</span>
-              </div>
-              <button id="btn-scale" class="btn">Scale</button>
-            </div>
-
-            <div class="btn-grid-2">
-              <button id="btn-load" class="btn">Load .txt</button>
-              <button id="btn-save" class="btn">Save .txt</button>
-              <input id="file-input" type="file" accept=".txt,.csv,text/plain" hidden />
-            </div>
           </section>
+          <section class="card" data-card-id="examples">
+            <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
+              <h2 class="card-title">Examples</h2>
+            </div>
 
-          <section class="card">
-            <h2 class="card-title">Examples</h2>
             <div class="preset-group">
               <span class="preset-label">4-Tube (Table 1, 2-6-6-2 cm)</span>
               <div class="btn-grid-3">
@@ -89,9 +74,12 @@
               </div>
             </div>
           </section>
+          <section class="card" data-card-id="synthesis">
+            <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
+              <h2 class="card-title">Synthesis &amp; Plots</h2>
+            </div>
 
-          <section class="card">
-            <h2 class="card-title">Synthesis &amp; Plots</h2>
             <div class="stack-col">
               <div class="sound-row">
                 <button id="btn-play" class="btn btn-icon" title="Play the synthesized vowel with the current source and f0 contour">▶ Play</button>
@@ -101,57 +89,27 @@
             </div>
             <p class="hint" id="synth-hint">LF source, f₀ contour and duration set in the Voice Source panel. WAV saved as hh-mm-ss.wav.</p>
           </section>
-        </aside>
+        </div>
 
-        <section class="main-panels">
-          <div class="top-row">
-            <div class="card schematic-card">
-              <div class="card-head">
-                <h2 class="card-title">Vocal Tract Schematic</h2>
-                <span class="orientation-badge">Lips (0 cm) → Glottis · Click section to select · Arrows ±0.1</span>
-              </div>
-              <div id="schematic-container" class="schematic-box" tabindex="0"></div>
-            </div>
-
-            <div class="card info-card">
-              <h2 class="card-title">Operational Information</h2>
-              <div id="status-box" class="status-box">Ready.</div>
-
-              <div class="sub-head">Predicted Formants</div>
-              <table class="data-table" id="formant-table">
-                <thead>
-                  <tr>
-                    <th>Formant</th>
-                    <th>Freq (Hz)</th>
-                    <th>BW (Hz)</th>
-                    <th>Gain (dB)</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-
-              <div class="sub-head">Sections (<span id="sec-count">0</span> · <span id="total-len">0.0</span> cm)</div>
-              <div class="sections-scroll">
-                <table class="data-table" id="section-table">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>Length (cm)</th>
-                      <th>Area (cm²)</th>
-                    </tr>
-                  </thead>
-                  <tbody></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <div class="card plot-card">
-            <canvas id="transfer-canvas" class="plot-canvas"></canvas>
-          </div>
-
-          <div class="card synth-card">
+        <div class="layout-col col-center" data-col="center">
+          <section class="card schematic-card" data-card-id="schematic">
             <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
+              <h2 class="card-title">Vocal Tract Schematic</h2>
+              <span class="orientation-badge">Lips (0 cm) → Glottis · Click section to select · Arrows ±0.1</span>
+            </div>
+  <div id="schematic-container" class="schematic-box" tabindex="0"></div>
+          </section>
+          <section class="card plot-card" data-card-id="transfer">
+            <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
+              <h2 class="card-title">Transfer Function</h2>
+            </div>
+            <canvas id="transfer-canvas" class="plot-canvas"></canvas>
+          </section>
+          <section class="card synth-card" data-card-id="voice-source">
+            <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
               <h2 class="card-title">Voice Source &amp; f₀ Contour</h2>
               <span class="orientation-badge">Drag points · Click to add · Double-click / right-click to remove</span>
             </div>
@@ -203,8 +161,49 @@
                 <canvas id="contour-canvas" class="contour-canvas"></canvas>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
+
+        <div class="layout-col col-right" data-col="right">
+          <section class="card info-card" data-card-id="info">
+            <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
+              <h2 class="card-title">Operational Information</h2>
+            </div>
+            <div id="status-box" class="status-box">Ready.</div>
+
+            <div class="sub-head">Predicted Formants</div>
+              <table class="data-table" id="formant-table">
+                <thead>
+                  <tr>
+                    <th>Formant</th>
+                    <th>Freq (Hz)</th>
+                    <th>BW (Hz)</th>
+                    <th>Gain (dB)</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+          </section>
+          <section class="card sections-card" data-card-id="sections">
+            <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
+              <h2 class="card-title">Sections (<span id="sec-count">0</span> · <span id="total-len">0.0</span> cm)</h2>
+            </div>
+              <div class="sections-scroll">
+                <table class="data-table" id="section-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Length (cm)</th>
+                      <th>Area (cm²)</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+          </section>
+        </div>
       </main>
     </div>
 

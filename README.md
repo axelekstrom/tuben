@@ -20,8 +20,8 @@ The built static site in `site/` uses relative asset paths (`base: './'`) so it 
 2. **Tube Editor:**
    - **Examples:** One-click presets for **4-Tube (Table 1, `2–6–6–2 cm`)** `[a]`, `[i]`, `[u]` and **Fant (1970) Paper Models** `[a]`, `[i]`, `[u]`.
    - **Add / Remove / Alter / Obliviate:** Click any section in the schematic or section table to select it; use arrow keys (`←/→` length `±0.1 cm`, `↑/↓` area `±0.1 cm²`) or the editor buttons to modify it.
-   - **Scale:** Adjust the `0.1×` step spin box and click **Scale** to scale all section lengths and areas linearly.
-   - **Load .txt / Save .txt:** Saves one `length area` pair per line (`#` comments supported), plus a `#@synth {...}` comment line holding duration, f₀ contour and source settings. Because it is a comment, older TubeN builds ignore it; files without it load with the current synthesis settings. **Load .txt** accepts both `length area` per line and the original TubeN 2-line comma-separated format.
+   - **Layout:** Every panel has a **⠇** grip in its header. Drag it to move the panel within or between the three columns; a dashed placeholder shows the drop position. The arrangement is saved in your browser (localStorage) and restored on reload; **Reset layout** (top right) restores the default.
+   - **File format library:** `src/io/files.ts` still parses/writes tube text files (`length area` per line, the original TubeN 2-line comma format, and an optional `#@synth {...}` settings comment). The Load/Save and Scale controls were removed from the UI.
 3. **Acoustics:** Select `1–5` formants and switch between **Lossy (Fant 1972)** (default) and **Lossless (LF 1975)**.
 4. **Voice Source & f₀ Contour panel:**
    - **Duration** 0.2–3.0 s (default 1.0 s).
