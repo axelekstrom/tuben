@@ -6,8 +6,16 @@ import {
   type TubeSection
 } from './acoustics/model';
 import { FANT_1970_PRESETS, FOUR_TUBE_PRESETS, type TubePreset } from './acoustics/presets';
-import { encodeWav, formatTimestampFilename, synthesizeVowel } from './acoustics/synth';
-import { formatTubeText, parseTubeText } from './io/files';
+import {
+  DEFAULT_SYNTH_SETTINGS,
+  encodeWav,
+  formatTimestampFilename,
+  synthesizeWithSettings,
+  type SynthSettings
+} from './acoustics/synth';
+import { getContourPreset, makeContourFn } from './acoustics/contour';
+import { formatTubeFile, parseTubeFile, sanitizeSynthSettings } from './io/files';
+import { ContourEditor } from './ui/contourEditor';
 import { renderIllustrationCanvas, renderTransferPlot } from './ui/plots';
 import { renderTubeSchematic } from './ui/schematic';
 
@@ -18,6 +26,7 @@ interface AppState {
   model: AcousticModelType;
   acoustics: AcousticsOutput | null;
   activePresetId: string | null;
+  synth: SynthSettings;
 }
 
 const state: AppState = {
@@ -26,7 +35,8 @@ const state: AppState = {
   numFormants: 4,
   model: 'lossy',
   acoustics: null,
-  activePresetId: null
+  activePresetId: null,
+  synth: { ...DEFAULT_SYNTH_SETTINGS, contour: DEFAULT_SYNTH_SETTINGS.contour.map((p) => ({ ...p })) }
 };
 
 // DOM elements
@@ -55,6 +65,17 @@ const illustrateCanvas = document.getElementById('illustrate-canvas') as HTMLCan
 const chkTube = document.getElementById('chk-tube') as HTMLInputElement;
 const chkPeak = document.getElementById('chk-peak') as HTMLInputElement;
 const chkTransfer = document.getElementById('chk-transfer') as HTMLInputElement;
+const chkF0 = document.getElementById('chk-f0') as HTMLInputElement;
+
+const inDuration = document.getElementById('in-duration') as HTMLInputElement;
+const inRd = document.getElementById('in-rd') as HTMLInputElement;
+const inAsp = document.getElementById('in-asp') as HTMLInputElement;
+const inShift = document.getElementById('in-shift') as HTMLInputElement;
+const chkJitter = document.getElementById('chk-jitter') as HTMLInputElement;
+const selRate = document.getElementById('sel-rate') as HTMLSelectElement;
+const selContour = document.getElementById('sel-contour') as HTMLSelectElement;
+const contourCanvas = document.getElementById('contour-canvas') as HTMLCanvasElement;
+const contourReadout = document.getElementById('contour-readout') as HTMLSpanElement;
 
 let modalMode: 'add' | 'alter' = 'add';
 let audioCtx: AudioContext | null = null;
@@ -255,11 +276,8 @@ function playCurrentVowel(): { samples: Float32Array; sampleRate: number } | nul
     return null;
   }
 
-  const { samples, sampleRate } = synthesizeVowel(state.acoustics.formants, {
-    f0: 100,
-    durationSec: 1.0,
-    sampleRate: 16000
-  });
+  const totalLen = state.sections.reduce((acc, s) => acc + s.length, 0);
+  const { samples, sampleRate } = synthesizeWithSettings(state.acoustics.formants, state.synth, totalLen);
 
   try {
     const AudioCtor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -295,8 +313,9 @@ function refreshIllustrateCanvas(): void {
   renderIllustrationCanvas(illustrateCanvas, state.sections, state.acoustics, {
     tube: chkTube.checked,
     peak: chkPeak.checked,
-    transfer: chkTransfer.checked
-  });
+    transfer: chkTransfer.checked,
+    f0: chkF0.checked
+  }, 840, { points: state.synth.contour, shiftSt: state.synth.shiftSt, durationSec: state.synth.durationSec });
 }
 
 // Button wiring
@@ -350,10 +369,15 @@ fileInput.addEventListener('change', async () => {
   if (!file) return;
   try {
     const text = await file.text();
-    state.sections = parseTubeText(text);
+    const parsed = parseTubeFile(text);
+    state.sections = parsed.sections;
     state.selectedIndex = null;
     state.activePresetId = null;
-    recomputeAndRender(`Loaded ${state.sections.length} section(s) from "${file.name}".`);
+    if (parsed.synth) applySynthSettings(parsed.synth);
+    recomputeAndRender(
+      `Loaded ${state.sections.length} section(s) from "${file.name}"` +
+        (parsed.synth ? ' with synthesis settings.' : ' (no synthesis settings; kept current).')
+    );
   } catch (err) {
     setStatus(`Load error: ${(err as Error).message}`);
   } finally {
@@ -366,7 +390,7 @@ document.getElementById('btn-save')?.addEventListener('click', () => {
     setStatus('Nothing to save — tube is empty.');
     return;
   }
-  const txt = formatTubeText(state.sections);
+  const txt = formatTubeFile(state.sections, state.synth);
   downloadBlob(new Blob([txt], { type: 'text/plain;charset=utf-8' }), 'tuben-sequence.txt');
   setStatus(`Saved ${state.sections.length} section(s) to tuben-sequence.txt.`);
 });
@@ -394,7 +418,7 @@ document.getElementById('btn-play')?.addEventListener('click', () => {
   const res = playCurrentVowel();
   if (res && state.acoustics) {
     const fStr = state.acoustics.formants.map((f) => `${f.frequency} Hz`).join(', ');
-    setStatus(`Playing 1.0 s static vowel (f0 = 100 Hz)\nFormants: ${fStr}`);
+    setStatus(`Playing ${describeSynth()}\nFormants: ${fStr}`);
   }
 });
 
@@ -404,7 +428,7 @@ document.getElementById('btn-generate')?.addEventListener('click', () => {
   const wavBytes = encodeWav(res.samples, res.sampleRate);
   const filename = formatTimestampFilename(new Date(), 'wav');
   downloadBlob(new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' }), filename);
-  setStatus(`Generated & downloaded ${filename} (1.0 s, f0 = 100 Hz, 16 kHz PCM WAV).`);
+  setStatus(`Generated & downloaded ${filename} (${describeSynth()}, 16-bit PCM WAV).`);
 });
 
 document.getElementById('btn-illustrate')?.addEventListener('click', () => {
@@ -416,7 +440,7 @@ document.getElementById('btn-illustrate')?.addEventListener('click', () => {
   refreshIllustrateCanvas();
 });
 
-[chkTube, chkPeak, chkTransfer].forEach((chk) => {
+[chkTube, chkPeak, chkTransfer, chkF0].forEach((chk) => {
   chk.addEventListener('change', refreshIllustrateCanvas);
 });
 
@@ -487,6 +511,106 @@ const resizeObserver = new ResizeObserver(() => {
 });
 resizeObserver.observe(transferCanvas);
 
+// ---- Voice source & f0 contour ----
+function describeSynth(): string {
+  const s = state.synth;
+  const fn = makeContourFn(s.contour, s.shiftSt);
+  const a = Math.round(fn(0));
+  const b = Math.round(fn(1));
+  return `${s.durationSec.toFixed(2)} s, f0 ${a}→${b} Hz, Rd ${s.rd.toFixed(2)}, ${(s.sampleRate / 1000).toFixed(s.sampleRate % 1000 ? 2 : 0)} kHz`;
+}
+
+function updateSynthOutputs(): void {
+  const s = state.synth;
+  (document.getElementById('out-duration') as HTMLOutputElement).textContent = `${s.durationSec.toFixed(2)} s`;
+  (document.getElementById('out-rd') as HTMLOutputElement).textContent = s.rd.toFixed(2);
+  (document.getElementById('out-asp') as HTMLOutputElement).textContent = `${Math.round(s.aspiration * 100)} %`;
+  (document.getElementById('out-shift') as HTMLOutputElement).textContent = `${s.shiftSt > 0 ? '+' : ''}${s.shiftSt} st`;
+  const fn = makeContourFn(s.contour, s.shiftSt);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i <= 100; i++) {
+    const v = fn(i / 100);
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  }
+  contourReadout.textContent = `${s.contour.length} pts · ${Math.round(lo)}–${Math.round(hi)} Hz`;
+}
+
+function applySynthSettings(s: SynthSettings): void {
+  state.synth = sanitizeSynthSettings({
+    duration: s.durationSec,
+    f0: s.contour.map((p) => [p.t, p.hz]),
+    shiftSt: s.shiftSt,
+    rd: s.rd,
+    aspiration: s.aspiration,
+    jitter: s.jitter,
+    shimmer: s.shimmer,
+    sampleRate: s.sampleRate
+  });
+  inDuration.value = String(state.synth.durationSec);
+  inRd.value = String(state.synth.rd);
+  inAsp.value = String(state.synth.aspiration);
+  inShift.value = String(state.synth.shiftSt);
+  chkJitter.checked = state.synth.jitter > 0 || state.synth.shimmer > 0;
+  selRate.value = String(state.synth.sampleRate);
+  contourEditor.setPoints(state.synth.contour);
+  updateSynthOutputs();
+}
+
+const contourEditor = new ContourEditor(
+  contourCanvas,
+  state.synth.contour,
+  () => ({ shiftSt: state.synth.shiftSt, durationSec: state.synth.durationSec }),
+  (pts) => {
+    state.synth.contour = pts;
+    selContour.value = '';
+    updateSynthOutputs();
+  }
+);
+
+inDuration.addEventListener('input', () => {
+  state.synth.durationSec = Number(inDuration.value);
+  updateSynthOutputs();
+  contourEditor.render();
+});
+inRd.addEventListener('input', () => {
+  state.synth.rd = Number(inRd.value);
+  updateSynthOutputs();
+});
+inAsp.addEventListener('input', () => {
+  state.synth.aspiration = Number(inAsp.value);
+  updateSynthOutputs();
+});
+inShift.addEventListener('input', () => {
+  state.synth.shiftSt = Number(inShift.value);
+  updateSynthOutputs();
+  contourEditor.render();
+});
+chkJitter.addEventListener('change', () => {
+  state.synth.jitter = chkJitter.checked ? DEFAULT_SYNTH_SETTINGS.jitter : 0;
+  state.synth.shimmer = chkJitter.checked ? DEFAULT_SYNTH_SETTINGS.shimmer : 0;
+});
+selRate.addEventListener('change', () => {
+  state.synth.sampleRate = Number(selRate.value);
+  updateSynthOutputs();
+});
+selContour.addEventListener('change', () => {
+  if (!selContour.value) return;
+  const id = selContour.value;
+  state.synth.contour = getContourPreset(id);
+  contourEditor.setPoints(state.synth.contour);
+  updateSynthOutputs();
+  selContour.value = id;
+  setStatus(`f0 contour preset: ${selContour.selectedOptions[0]?.textContent ?? id}`);
+});
+
+const contourResize = new ResizeObserver(() => {
+  contourEditor.resize(Math.max(280, contourCanvas.clientWidth || 600), 190);
+});
+contourResize.observe(contourCanvas);
+updateSynthOutputs();
+
 // Boot with [i] example (or URL query param ?preset=...)
 const params = new URLSearchParams(window.location.search);
 const presetParam = params.get('preset');
@@ -496,6 +620,17 @@ else if (presetParam === '4tube-u') loadPreset(FOUR_TUBE_PRESETS.u);
 else if (presetParam === 'fant-a') loadPreset(FANT_1970_PRESETS.a);
 else if (presetParam === 'fant-u') loadPreset(FANT_1970_PRESETS.u);
 else loadPreset(FANT_1970_PRESETS.i);
+
+const contourParam = params.get('contour');
+const durParam = Number(params.get('dur'));
+if (contourParam || Number.isFinite(durParam) && durParam > 0) {
+  applySynthSettings({
+    ...state.synth,
+    contour: contourParam ? getContourPreset(contourParam) : state.synth.contour,
+    durationSec: Number.isFinite(durParam) && durParam > 0 ? durParam : state.synth.durationSec
+  });
+  if (contourParam) selContour.value = contourParam;
+}
 
 if (params.get('illustrate') === '1' && state.acoustics) {
   illustrateModal.hidden = false;

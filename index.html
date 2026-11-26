@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TubeN — Vocal Tract Tube Modeling &amp; Vowel Synthesis</title>
+    <title>TubeN Online — Vocal Tract Tube Modeling &amp; Vowel Synthesis</title>
   </head>
   <body>
     <div class="app-shell">
       <header class="app-header">
         <div class="brand">
-          <h1>TubeN</h1>
+          <h1>TubeN Online</h1>
           <span class="subtitle">Vocal Tract Tube Modeling, Acoustic Transfer Function &amp; Synthesis</span>
         </div>
         <div class="header-controls">
@@ -92,12 +92,12 @@
             <h2 class="card-title">Synthesis &amp; Plots</h2>
             <div class="stack-col">
               <div class="sound-row">
-                <button id="btn-play" class="btn btn-icon" title="Play synthesized 1 s vowel (f0 = 100 Hz)">▶ Play</button>
+                <button id="btn-play" class="btn btn-icon" title="Play the synthesized vowel with the current source and f0 contour">▶ Play</button>
                 <button id="btn-generate" class="btn btn-accent">Generate Sound</button>
               </div>
               <button id="btn-illustrate" class="btn">Illustrate</button>
             </div>
-            <p class="hint">Static vowel: 1.0 s, f₀ = 100 Hz, 16 kHz PCM WAV (hh-mm-ss.wav).</p>
+            <p class="hint" id="synth-hint">LF source, f₀ contour and duration set in the Voice Source panel. WAV saved as hh-mm-ss.wav.</p>
           </section>
         </aside>
 
@@ -147,6 +147,61 @@
           <div class="card plot-card">
             <canvas id="transfer-canvas" class="plot-canvas"></canvas>
           </div>
+
+          <div class="card synth-card">
+            <div class="card-head">
+              <h2 class="card-title">Voice Source &amp; f₀ Contour</h2>
+              <span class="orientation-badge">Drag points · Click to add · Double-click / right-click to remove</span>
+            </div>
+            <div class="synth-grid">
+              <div class="synth-controls">
+                <label class="slider-field">
+                  <span>Duration <output id="out-duration">1.00 s</output></span>
+                  <input id="in-duration" type="range" min="0.2" max="3" step="0.05" value="1" />
+                </label>
+                <label class="slider-field" title="LF Rd shape parameter: low = pressed/tense, high = breathy/lax">
+                  <span>Voice tension (Rd) <output id="out-rd">1.00</output></span>
+                  <input id="in-rd" type="range" min="0.3" max="2.7" step="0.05" value="1" />
+                  <span class="range-ends"><em>pressed</em><em>breathy</em></span>
+                </label>
+                <label class="slider-field">
+                  <span>Aspiration noise <output id="out-asp">15 %</output></span>
+                  <input id="in-asp" type="range" min="0" max="1" step="0.01" value="0.15" />
+                </label>
+                <label class="slider-field">
+                  <span>f₀ shift <output id="out-shift">0 st</output></span>
+                  <input id="in-shift" type="range" min="-12" max="12" step="1" value="0" />
+                </label>
+                <div class="synth-row">
+                  <label class="chk" title="Small random period (0.5 %) and amplitude (3 %) perturbations"><input type="checkbox" id="chk-jitter" checked /> Jitter &amp; shimmer</label>
+                  <label class="mini-select">Rate
+                    <select id="sel-rate">
+                      <option value="16000">16 kHz</option>
+                      <option value="22050" selected>22.05 kHz</option>
+                      <option value="44100">44.1 kHz</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+              <div class="contour-wrap">
+                <div class="contour-presets">
+                  <label class="mini-select">Preset
+                    <select id="sel-contour">
+                      <option value="">— choose —</option>
+                      <option value="flat">Flat (100 Hz)</option>
+                      <option value="falling">Falling (statement)</option>
+                      <option value="rising">Rising (question)</option>
+                      <option value="rise-fall">Rise–fall</option>
+                      <option value="sv-accent1">Swedish accent 1 (stylised)</option>
+                      <option value="sv-accent2">Swedish accent 2 (stylised)</option>
+                    </select>
+                  </label>
+                  <span id="contour-readout" class="contour-readout"></span>
+                </div>
+                <canvas id="contour-canvas" class="contour-canvas"></canvas>
+              </div>
+            </div>
+          </div>
         </section>
       </main>
     </div>
@@ -183,11 +238,12 @@
     <div id="illustrate-modal" class="modal-backdrop" hidden>
       <div class="modal-dialog modal-wide" role="dialog" aria-modal="true" aria-labelledby="illustrate-title">
         <div class="modal-head">
-          <h3 id="illustrate-title">TubeN Illustration</h3>
+          <h3 id="illustrate-title">TubeN Online Illustration</h3>
           <div class="illustrate-toolbar">
             <label class="chk"><input type="checkbox" id="chk-tube" checked /> Tube</label>
             <label class="chk"><input type="checkbox" id="chk-peak" checked /> Peak Function</label>
             <label class="chk"><input type="checkbox" id="chk-transfer" checked /> Transfer Function</label>
+            <label class="chk"><input type="checkbox" id="chk-f0" checked /> f₀ Contour</label>
             <button id="btn-save-png" class="btn btn-primary">Save PNG</button>
             <button type="button" class="modal-close" data-close="illustrate-modal" aria-label="Close">×</button>
           </div>

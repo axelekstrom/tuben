@@ -1,69 +1,163 @@
 import type { FormantResult } from './model';
+import { lfDerivative, lfParamsFromRd } from './glottal';
+import { makeContourFn, type ContourPoint } from './contour';
+
+/** User-facing synthesis settings (also stored in saved tube files). */
+export interface SynthSettings {
+  durationSec: number;    // 0.2 – 3.0 s
+  contour: ContourPoint[]; // f0 contour (Hz over normalised time)
+  shiftSt: number;        // global f0 shift in semitones (−12 … +12)
+  rd: number;             // LF shape parameter: 0.3 (pressed) … 2.7 (breathy)
+  aspiration: number;     // aspiration noise level 0 … 1
+  jitter: number;         // period perturbation, fraction (e.g. 0.005 = 0.5 %)
+  shimmer: number;        // amplitude perturbation, fraction (e.g. 0.03 = 3 %)
+  sampleRate: number;     // Hz
+}
+
+export const DEFAULT_SYNTH_SETTINGS: SynthSettings = {
+  durationSec: 1.0,
+  contour: [
+    { t: 0, hz: 100 },
+    { t: 1, hz: 100 }
+  ],
+  shiftSt: 0,
+  rd: 1.0,
+  aspiration: 0.15,
+  jitter: 0.005,
+  shimmer: 0.03,
+  sampleRate: 22050
+};
+
+export const DURATION_MIN = 0.2;
+export const DURATION_MAX = 3.0;
 
 export interface SynthOptions {
-  f0?: number;          // Hz, default 100
-  durationSec?: number; // seconds, default 1.0
-  sampleRate?: number;  // Hz, default 16000
-  fadeSec?: number;     // fade-in/out duration, default 0.04
+  f0?: number;              // constant f0 (Hz), used when no contour is given; default 100
+  contour?: ContourPoint[]; // time-varying f0 contour (overrides f0)
+  shiftSt?: number;
+  durationSec?: number;     // default 1.0
+  sampleRate?: number;      // default 16000
+  fadeSec?: number;         // raised-cosine onset/offset, default 0.025
+  rd?: number;              // LF Rd, default 1.0
+  aspiration?: number;      // 0 … 1, default 0
+  jitter?: number;          // default 0
+  shimmer?: number;         // default 0
+  tractLengthCm?: number;   // for higher-pole correction above the computed formants
+  higherPoles?: boolean;    // default true
+  seed?: number;            // RNG seed for reproducible jitter / shimmer / noise
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function gaussian(rand: () => number): number {
+  const u = Math.max(1e-12, rand());
+  const v = rand();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+const OVERSAMPLE = 4;
+
+/** Windowed-sinc low-pass FIR for decimation by OVERSAMPLE. */
+function designDecimator(taps = 95): Float64Array {
+  const h = new Float64Array(taps);
+  const fc = 0.45 / OVERSAMPLE; // normalised to oversampled rate
+  const mid = (taps - 1) / 2;
+  let sum = 0;
+  for (let i = 0; i < taps; i++) {
+    const x = i - mid;
+    const sinc = x === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * x) / (Math.PI * x);
+    const w = 0.42 - 0.5 * Math.cos((2 * Math.PI * i) / (taps - 1)) + 0.08 * Math.cos((4 * Math.PI * i) / (taps - 1));
+    h[i] = sinc * w;
+    sum += h[i];
+  }
+  for (let i = 0; i < taps; i++) h[i] /= sum;
+  return h;
+}
+
+export interface SourceResult {
+  source: Float64Array;   // glottal flow derivative + aspiration at fs
+  f0Track: Float64Array;  // instantaneous f0 per output sample (Hz, incl. jitter)
 }
 
 /**
- * Generate a Rosenberg-C glottal volume-velocity pulse train, differentiated
- * by a first-difference lip-radiation filter (1 - 0.96 z^-1) for natural
- * -6 dB/octave spectral slope.
+ * Generate the LF flow-derivative excitation with time-varying f0.
+ * Phase is accumulated sample by sample at 4× oversampling; each new glottal
+ * period draws its own jitter / shimmer perturbation. The LF derivative already
+ * represents dUg/dt, i.e. the glottal flow combined with the +6 dB/oct lip
+ * radiation characteristic (first-difference equivalent), by linearity.
  */
-function generateGlottalDerivativeSource(
-  numSamples: number,
-  fs: number,
-  f0: number
-): Float64Array {
-  const period = fs / f0;
-  const tpFrac = 0.40; // opening phase
-  const tnFrac = 0.16; // closing phase
-  const flow = new Float64Array(numSamples);
+export function generateLfSource(numSamples: number, fs: number, opts: SynthOptions = {}): SourceResult {
+  const rand = mulberry32(opts.seed ?? 12345);
+  const lf = lfParamsFromRd(opts.rd ?? 1.0);
+  const f0fn = opts.contour ? makeContourFn(opts.contour, opts.shiftSt ?? 0) : () => (opts.f0 ?? 100) * Math.pow(2, (opts.shiftSt ?? 0) / 12);
+  const jitter = Math.max(0, opts.jitter ?? 0);
+  const shimmer = Math.max(0, opts.shimmer ?? 0);
+  const asp = Math.max(0, Math.min(1, opts.aspiration ?? 0));
 
-  for (let n = 0; n < numSamples; n++) {
-    const phase = (n % period) / period;
-    if (phase < tpFrac) {
-      const u = phase / tpFrac;
-      flow[n] = 0.5 * (1 - Math.cos(Math.PI * u));
-    } else if (phase < tpFrac + tnFrac) {
-      const u = (phase - tpFrac) / tnFrac;
-      flow[n] = Math.cos(0.5 * Math.PI * u);
-    } else {
-      flow[n] = 0;
+  const fsHi = fs * OVERSAMPLE;
+  const nHi = numSamples * OVERSAMPLE;
+  const hi = new Float64Array(nHi);
+  const f0Track = new Float64Array(numSamples);
+
+  let phase = 0;
+  let jit = 1;
+  let amp = 1;
+  const clampPert = (x: number, lim: number) => Math.max(-lim, Math.min(lim, x));
+  const denom = Math.max(1, nHi - 1);
+  let prevNoise = 0;
+  for (let n = 0; n < nHi; n++) {
+    const f0 = f0fn(n / denom) * jit;
+    if (n % OVERSAMPLE === 0) f0Track[n / OVERSAMPLE] = f0;
+    const voiced = amp * lfDerivative(lf, phase);
+    // Aspiration: high-passed white noise, pulsed with the open phase
+    const w = gaussian(rand);
+    const hp = w - prevNoise;
+    prevNoise = w;
+    const env = phase <= lf.te ? 1 : 0.35;
+    hi[n] = voiced + asp * 0.12 * env * hp;
+
+    phase += f0 / fsHi;
+    if (phase >= 1) {
+      phase -= 1;
+      jit = 1 + clampPert(jitter * gaussian(rand), 3 * jitter);
+      amp = 1 + clampPert(shimmer * gaussian(rand), 3 * shimmer);
     }
   }
 
-  // Differentiate flow (models dUg/dt + lip radiation)
-  const deriv = new Float64Array(numSamples);
-  let prev = 0;
-  for (let n = 0; n < numSamples; n++) {
-    deriv[n] = flow[n] - 0.96 * prev;
-    prev = flow[n];
+  // Anti-alias low-pass and decimate
+  const h = designDecimator();
+  const mid = (h.length - 1) / 2;
+  const source = new Float64Array(numSamples);
+  for (let m = 0; m < numSamples; m++) {
+    const c = m * OVERSAMPLE;
+    let acc = 0;
+    for (let k = 0; k < h.length; k++) {
+      const idx = c + k - mid;
+      if (idx >= 0 && idx < nHi) acc += h[k] * hi[idx];
+    }
+    source[m] = acc;
   }
-  return deriv;
+  return { source, f0Track };
 }
 
-/**
- * Apply an all-pole second-order resonator (2-pole formant filter) in-place.
- * Normalized so DC / peak scaling remains well-behaved before final normalization.
- */
-function applyFormantResonator(
-  signal: Float64Array,
-  freqHz: number,
-  bwHz: number,
-  fs: number
-): void {
+/** Apply an all-pole second-order resonator (unity DC gain) in place. */
+function applyFormantResonator(signal: Float64Array, freqHz: number, bwHz: number, fs: number): void {
   const f = Math.max(50, Math.min(fs * 0.47, freqHz));
-  const bw = Math.max(20, Math.min(800, bwHz));
+  const bw = Math.max(20, Math.min(1200, bwHz));
   const theta = (2 * Math.PI * f) / fs;
   const r = Math.exp((-Math.PI * bw) / fs);
   const a1 = -2 * r * Math.cos(theta);
   const a2 = r * r;
-  // Unity DC gain factor: b0 = 1 + a1 + a2
   const b0 = 1 + a1 + a2;
-
   let y1 = 0;
   let y2 = 0;
   for (let n = 0; n < signal.length; n++) {
@@ -75,36 +169,66 @@ function applyFormantResonator(
 }
 
 /**
- * Synthesize a 1-second static vowel at f0 = 100 Hz using a cascade formant
- * synthesizer driven by a differentiated Rosenberg glottal pulse train.
+ * Higher-pole correction: neutral quarter-wave resonances (2k−1)·c/(4L) of the
+ * tract that lie above the highest computed formant and below ~0.45·fs.
+ */
+export function higherPoleFrequencies(formants: FormantResult[], tractLengthCm: number, fs: number): number[] {
+  const c = 35300;
+  const L = Math.max(5, tractLengthCm);
+  const spacing = c / (2 * L);
+  const top = formants.reduce((m, f) => Math.max(m, f.frequency), 0);
+  const out: number[] = [];
+  for (let k = 1; k < 40; k++) {
+    const fk = ((2 * k - 1) * c) / (4 * L);
+    if (fk > fs * 0.45) break;
+    if (fk > top + 0.6 * spacing) out.push(fk);
+  }
+  return out;
+}
+
+/**
+ * Synthesize a vowel: LF glottal source (time-varying f0, jitter, shimmer,
+ * aspiration) through a cascade of formant resonators at the computed
+ * formant frequencies / bandwidths plus higher-pole correction, DC-blocked,
+ * raised-cosine faded and peak-normalised to 0.9.
  */
 export function synthesizeVowel(
   formants: FormantResult[],
   options: SynthOptions = {}
-): { samples: Float32Array; sampleRate: number } {
+): { samples: Float32Array; sampleRate: number; f0Track: Float64Array } {
   const sampleRate = options.sampleRate ?? 16000;
-  const f0 = options.f0 ?? 100;
   const durationSec = options.durationSec ?? 1.0;
-  const fadeSec = options.fadeSec ?? 0.04;
+  const fadeSec = options.fadeSec ?? 0.025;
   const numSamples = Math.max(1, Math.round(sampleRate * durationSec));
 
   if (formants.length === 0) {
-    return { samples: new Float32Array(numSamples), sampleRate };
+    return { samples: new Float32Array(numSamples), sampleRate, f0Track: new Float64Array(numSamples) };
   }
 
-  const work = generateGlottalDerivativeSource(numSamples, sampleRate, f0);
+  const { source: work, f0Track } = generateLfSource(numSamples, sampleRate, options);
 
   for (const fmt of formants) {
     applyFormantResonator(work, fmt.frequency, fmt.bandwidth || 80, sampleRate);
   }
+  if (options.higherPoles !== false) {
+    const L = options.tractLengthCm ?? 17.5;
+    for (const fk of higherPoleFrequencies(formants, L, sampleRate)) {
+      applyFormantResonator(work, fk, 120 + 0.04 * fk, sampleRate);
+    }
+  }
 
-  // Remove DC offset before fades so start/end taper cleanly to zero
-  let mean = 0;
-  for (let i = 0; i < numSamples; i++) mean += work[i];
-  mean /= numSamples;
-  for (let i = 0; i < numSamples; i++) work[i] -= mean;
+  // DC blocker (one-pole high-pass, ~20 Hz)
+  const R = Math.exp((-2 * Math.PI * 20) / sampleRate);
+  let xPrev = 0;
+  let yPrev = 0;
+  for (let i = 0; i < numSamples; i++) {
+    const y = work[i] - xPrev + R * yPrev;
+    xPrev = work[i];
+    yPrev = y;
+    work[i] = y;
+  }
 
-  // Apply smooth raised-cosine fade-in / fade-out
+  // Raised-cosine onset / offset
   const fadeSamples = Math.min(Math.floor(numSamples / 3), Math.round(fadeSec * sampleRate));
   for (let i = 0; i < fadeSamples; i++) {
     const w = 0.5 * (1 - Math.cos((Math.PI * i) / fadeSamples));
@@ -113,18 +237,31 @@ export function synthesizeVowel(
   }
 
   let peak = 0;
-  for (let i = 0; i < numSamples; i++) {
-    const a = Math.abs(work[i]);
-    if (a > peak) peak = a;
-  }
-
+  for (let i = 0; i < numSamples; i++) peak = Math.max(peak, Math.abs(work[i]));
   const out = new Float32Array(numSamples);
   const scale = peak > 1e-12 ? 0.9 / peak : 0;
-  for (let i = 0; i < numSamples; i++) {
-    out[i] = work[i] * scale;
-  }
+  for (let i = 0; i < numSamples; i++) out[i] = work[i] * scale;
 
-  return { samples: out, sampleRate };
+  return { samples: out, sampleRate, f0Track };
+}
+
+/** Convenience: synthesize from user-facing SynthSettings. */
+export function synthesizeWithSettings(
+  formants: FormantResult[],
+  s: SynthSettings,
+  tractLengthCm?: number
+): { samples: Float32Array; sampleRate: number; f0Track: Float64Array } {
+  return synthesizeVowel(formants, {
+    durationSec: s.durationSec,
+    contour: s.contour,
+    shiftSt: s.shiftSt,
+    rd: s.rd,
+    aspiration: s.aspiration,
+    jitter: s.jitter,
+    shimmer: s.shimmer,
+    sampleRate: s.sampleRate,
+    tractLengthCm
+  });
 }
 
 /**

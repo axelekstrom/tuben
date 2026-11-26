@@ -1,4 +1,6 @@
 import type { AcousticsOutput, TubeSection } from '../acoustics/model';
+import type { ContourPoint } from '../acoustics/contour';
+import { drawContourPanel } from './contourEditor';
 
 function setupHiDpiCanvas(canvas: HTMLCanvasElement, cssW: number, cssH: number): CanvasRenderingContext2D {
   const dpr = Math.max(window.devicePixelRatio || 1, 2);
@@ -193,6 +195,13 @@ export interface IllustratePanels {
   tube: boolean;
   peak: boolean;
   transfer: boolean;
+  f0?: boolean;
+}
+
+export interface IllustrateF0 {
+  points: ContourPoint[];
+  shiftSt: number;
+  durationSec: number;
 }
 
 /**
@@ -204,13 +213,16 @@ export function renderIllustrationCanvas(
   sections: TubeSection[],
   acoustics: AcousticsOutput,
   panels: IllustratePanels = { tube: true, peak: true, transfer: true },
-  cssW = 840
+  cssW = 840,
+  f0?: IllustrateF0
 ): void {
+  const showF0 = !!panels.f0 && !!f0;
   const activeCount = [panels.tube, panels.peak, panels.transfer].filter(Boolean).length;
-  if (activeCount === 0) return;
+  if (activeCount === 0 && !showF0) return;
 
   const panelH = 215;
-  const totalH = activeCount * panelH + 16;
+  const f0H = 175;
+  const totalH = activeCount * panelH + (showF0 ? f0H : 0) + 16;
   const ctx = setupHiDpiCanvas(canvas, cssW, totalH);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, cssW, totalH);
@@ -229,6 +241,13 @@ export function renderIllustrationCanvas(
     drawTransferPanel(ctx, acoustics, 0, yCursor, cssW, panelH, {
       title: 'Transfer Function',
       showTitle: true
+    });
+    yCursor += panelH;
+  }
+  if (showF0 && f0) {
+    const shiftTxt = Math.abs(f0.shiftSt) > 1e-3 ? `, shift ${f0.shiftSt > 0 ? '+' : ''}${f0.shiftSt} st` : '';
+    drawContourPanel(ctx, f0.points, f0.shiftSt, f0.durationSec, 0, yCursor, cssW, f0H, {
+      title: `f₀ Contour (${f0.durationSec.toFixed(2)} s${shiftTxt})`
     });
   }
 }

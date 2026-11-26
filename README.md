@@ -1,8 +1,8 @@
-# TubeN (Web Edition)
+# TubeN Online
 
-A fresh browser implementation of **TubeN** — vocal tract tube modeling, acoustic transfer function calculation, formant extraction, static vowel synthesis, and Figure-3-style plotting — inspired by Zhang, Song, Tu, Edlund, Beskow, & Ekström (2024), *"Modeling, synthesis and 3D printing of tube vocal tract models with a codeless graphical user interface"*, and grounded in Liljencrants & Fant (1975) and Fant (1972).
+**TubeN Online** is a browser implementation of **TubeN** — vocal tract tube modeling, acoustic transfer function calculation, formant extraction, vowel synthesis with an LF voice source and editable f₀ contour, and Figure-3-style plotting — inspired by Zhang, Song, Tu, Edlund, Beskow, & Ekström (2024), *"Modeling, synthesis and 3D printing of tube vocal tract models with a codeless graphical user interface"*, and grounded in Liljencrants & Fant (1975) and Fant (1972).
 
-> **Scope note:** This web edition implements the tube model editor, acoustics engine, static vowel synthesis (`f₀ = 100 Hz`, 1 s WAV), and 3-panel **Illustrate** view (PNG export). 3D printing / STL export and formant trajectories are excluded.
+> **Scope note:** TubeN Online implements the tube model editor, acoustics engine, vowel synthesis (LF glottal source, adjustable duration 0.2–3 s, editable f₀ contour), and the **Illustrate** view (PNG export). 3D printing / STL export and formant trajectories are excluded.
 
 ## Quick Start
 
@@ -21,12 +21,17 @@ The built static site in `site/` uses relative asset paths (`base: './'`) so it 
    - **Examples:** One-click presets for **4-Tube (Table 1, `2–6–6–2 cm`)** `[a]`, `[i]`, `[u]` and **Fant (1970) Paper Models** `[a]`, `[i]`, `[u]`.
    - **Add / Remove / Alter / Obliviate:** Click any section in the schematic or section table to select it; use arrow keys (`←/→` length `±0.1 cm`, `↑/↓` area `±0.1 cm²`) or the editor buttons to modify it.
    - **Scale:** Adjust the `0.1×` step spin box and click **Scale** to scale all section lengths and areas linearly.
-   - **Load .txt / Save .txt:** Saves one `length area` pair per line (`#` comments supported). **Load .txt** accepts both `length area` per line and the original TubeN 2-line comma-separated format.
+   - **Load .txt / Save .txt:** Saves one `length area` pair per line (`#` comments supported), plus a `#@synth {...}` comment line holding duration, f₀ contour and source settings. Because it is a comment, older TubeN builds ignore it; files without it load with the current synthesis settings. **Load .txt** accepts both `length area` per line and the original TubeN 2-line comma-separated format.
 3. **Acoustics:** Select `1–5` formants and switch between **Lossy (Fant 1972)** (default) and **Lossless (LF 1975)**.
-4. **Synthesis & Illustrate:**
-   - **▶ Play** plays the synthesized 1.0 s static vowel (`f₀ = 100 Hz`, 16 kHz) directly in the browser.
+4. **Voice Source & f₀ Contour panel:**
+   - **Duration** 0.2–3.0 s (default 1.0 s).
+   - **Voice tension (Rd)** 0.3 (pressed) – 2.7 (breathy), default 1.0; **Aspiration noise** level; **f₀ shift** ±12 semitones; **Jitter & shimmer** toggle (0.5 % / 3 %); sample rate 16 / 22.05 / 44.1 kHz.
+   - **f₀ contour editor:** f₀ over time on a semitone-scaled axis (50–400 Hz). Drag points (endpoints move vertically only), click empty space to add a point, double-click or right-click a point to remove it. Interpolation is monotone cubic (PCHIP) in semitones.
+   - **Presets:** Flat (100 Hz), Falling (statement), Rising (question), Rise–fall, Swedish accent 1 and Swedish accent 2 (two-peaked). The Swedish shapes are stylised approximations, not measured norms.
+5. **Synthesis & Illustrate:**
+   - **▶ Play** plays the synthesized vowel with the current settings directly in the browser.
    - **Generate Sound** plays and downloads a 16-bit PCM WAV named `hh-mm-ss.wav`.
-   - **Illustrate** opens the 3-panel plot (Tube Area Function, Peak Function, Transfer Function) with **Save PNG**.
+   - **Illustrate** opens the plot (Tube Area Function, Peak Function, Transfer Function, f₀ Contour) with **Save PNG**.
 
 ## Acoustic Model Notes
 
@@ -36,7 +41,7 @@ The built static site in `site/` uses relative asset paths (`base: './'`) so it 
   - Lip radiation impedance $Z_{\text{rad}} = R_r \parallel j\omega L_r$ (circular piston in an infinite baffle).
   - Volume-velocity transfer function $H(f) = 1 / (C Z_{\text{rad}} + D)$, normalized peak function $Y(f) = 1 / (1 + |C Z_{\text{rad}} + D|^2)$, and 3-dB down formant bandwidths.
 - **Lossless Mode (LF 1975):** Implements the Liljencrants & Fant (1975) determinant recursion (`l = [0, ...L]`, `a = [1, ...A]`) for direct comparison with the original Python `tuben.py`.
-- **Synthesis:** Differentiated Rosenberg-C glottal flow pulse at $f_0 = 100\text{ Hz}$ filtered through a cascade of 2-pole resonators at the predicted formant frequencies and bandwidths, with 40 ms raised-cosine fades.
+- **Synthesis:** Liljencrants–Fant (LF) glottal flow-derivative source parameterised by Rd (Fant 1995: Rap, Rkp, Rgp → Tp, Te, Ta; α solved for zero net flow, ε for return-phase continuity). Phase is accumulated sample by sample (4× oversampled, then low-pass decimated) so f₀ can vary continuously; each period draws its own jitter/shimmer. Aspiration is high-passed noise pulsed with the open phase. The source drives a cascade of 2-pole resonators at the predicted formant frequencies and bandwidths, plus higher-pole correction (neutral-tube resonances (2k−1)c/4L above the highest computed formant). The LF derivative already includes the +6 dB/oct lip-radiation characteristic. Output is DC-blocked, given 25 ms raised-cosine onset/offset and peak-normalised. `npx vite-node scripts/render-samples.ts` renders `samples/a-statement.wav` and `samples/i-question.wav` and prints an autocorrelation f₀-tracking check.
 
 ## Validation Against Paper Table 2 & Fant et al. (1969)
 
@@ -49,4 +54,4 @@ The built static site in `site/` uses relative asset paths (`base: './'`) so it 
 ### Differences from Original TubeN
 - **Wall, viscous/thermal, and radiation losses:** Original `tuben.py` used lossless Liljencrants–Fant (1975) with zero radiation end correction (`l[0] = 0`). The default model here adds Fant (1972) wall vibration, viscous/thermal losses, and baffle radiation impedance, which naturally raises low-F1 closed-tract resonances (e.g. `[i]` F1 rises from `171 Hz` to `243 Hz`, `[u]` F1 from `195 Hz` to `269 Hz`) and provides realistic 3-dB bandwidths.
 - **Table 1 vs Table 2 presets:** In the paper PDF, Table 1 prints five columns with the 3rd area repeated (`2.0 5.0 0.2 0.2 2.0`, `2.0 0.2 5.0 5.0 2.0`, `0.1 5.0 1.0 1.0 2.0`) alongside 4-tube lengths `[2, 6, 6, 2]` cm; these correspond to the 4-tube configurations in `tuben`'s README (`[2, 5, 0.2, 2]`, `[2, 0.2, 5, 2]`, `[0.1, 5, 1, 2]`). Table 2 reports the best fits from 50,000 randomized 4-tube configurations. Both the 4-tube presets and the multi-section Fant (1970) presets from the original GUI (`Tuben_new.py`) are included.
-- **Synthesis source:** Uses a differentiated Rosenberg glottal pulse at `f₀ = 100 Hz` (1.0 s) rather than a raw impulse train (`f₀ = 70 Hz`, 1.5 s in the desktop Python GUI), matching the paper specification.
+- **Synthesis source:** Uses an LF (Liljencrants–Fant) glottal flow-derivative source with an editable f₀ contour and adjustable duration (default 1.0 s, flat 100 Hz) rather than a raw impulse train (`f₀ = 70 Hz`, 1.5 s in the desktop Python GUI).

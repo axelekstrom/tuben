@@ -558,3 +558,112 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Voice source & f0 contour (TubeN Online) */
+.synth-card {
+  padding: 12px 14px;
+}
+
+.synth-grid {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.synth-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.slider-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.slider-field > span:first-child {
+  display: flex;
+  justify-content: space-between;
+}
+
+.slider-field output {
+  font-weight: 500;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.slider-field input[type='range'] {
+  width: 100%;
+  accent-color: var(--primary);
+}
+
+.range-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.synth-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.mini-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mini-select select {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.contour-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.contour-presets {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.contour-readout {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.contour-canvas {
+  width: 100%;
+  height: 190px;
+  display: block;
+  border: 1px solid #edf0f5;
+  border-radius: 8px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+@media (max-width: 900px) {
+  .synth-grid {
+    grid-template-columns: 1fr;
+  }
+}
