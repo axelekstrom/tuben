@@ -22,7 +22,10 @@ The built static site in `site/` uses relative asset paths (`base: './'`) so it 
    - **Add / Remove / Alter / Obliviate:** Click any section in the schematic or section table to select it; use arrow keys (`←/→` length `±0.1 cm`, `↑/↓` area `±0.1 cm²`) or the editor buttons to modify it.
    - **Layout:** Every panel has a **⠇** grip in its header. Drag it to move the panel within or between the three columns; a dashed placeholder shows the drop position. The arrangement is saved in your browser (localStorage) and restored on reload; **Reset layout** (top right) restores the default.
    - **File format library:** `src/io/files.ts` still parses/writes tube text files (`length area` per line, the original TubeN 2-line comma format, and an optional `#@synth {...}` settings comment). The Load/Save and Scale controls were removed from the UI.
-3. **Acoustics:** Select `1–5` formants and switch between **Lossy (Fant 1972)** (default) and **Lossless (LF 1975)**.
+3. **Acoustics:** Select `1–5` formants and pick a **Model**: Lossy (Fant 1972, default), Lossless (Liljencrants–Fant 1975), Badin & Fant (1984), Kelly–Lochbaum (1962) or Sondhi–Schroeter (1987). The chosen model drives the formant table, transfer and peak plots, Illustrate, and the formant-cascade synthesis. URL shortcut: `?model=badin-fant-1984` etc.
+   - **Compare Models** panel: overlays all five transfer functions (distinct colours, legend, each normalised to 0 dB at the lowest frequency) and lists F1–F5 / bandwidths per model side by side. **Copy CSV** / **Export CSV** give one row per model. The Compare checkbox turns the (debounced) computation off; the panel redraws on resize and after layout drags.
+   - **Articulatory (Mermelstein)** panel: sliders for jaw angle, tongue body x/y, tongue tip x/y, lip protrusion and opening, velum lowering, hyoid x/y; presets neutral/[i]/[a]/[u]; midsagittal outline with the sagittal grid lines; **Send to tube editor** resamples the area function into *N* equal tubes (default 20, 4–60); **Live link** updates the tube editor while sliders move.
+   - **Synthesis path** (Voice Source panel): *Formant cascade* (default) or *Kelly–Lochbaum waveguide*, which runs the current tube directly in the time domain.
 4. **Voice Source & f₀ Contour panel:**
    - **Duration** 0.2–3.0 s (default 1.0 s).
    - **Voice tension (Rd)** 0.3 (pressed) – 2.7 (breathy), default 1.0; **Aspiration noise** level; **f₀ shift** ±12 semitones; **Jitter & shimmer** toggle (0.5 % / 3 %); sample rate 16 / 22.05 / 44.1 kHz.
@@ -42,6 +45,64 @@ The built static site in `site/` uses relative asset paths (`base: './'`) so it 
   - Volume-velocity transfer function $H(f) = 1 / (C Z_{\text{rad}} + D)$, normalized peak function $Y(f) = 1 / (1 + |C Z_{\text{rad}} + D|^2)$, and 3-dB down formant bandwidths.
 - **Lossless Mode (LF 1975):** Implements the Liljencrants & Fant (1975) determinant recursion (`l = [0, ...L]`, `a = [1, ...A]`) for direct comparison with the original Python `tuben.py`.
 - **Synthesis:** Liljencrants–Fant (LF) glottal flow-derivative source parameterised by Rd (Fant 1995: Rap, Rkp, Rgp → Tp, Te, Ta; α solved for zero net flow, ε for return-phase continuity). Phase is accumulated sample by sample (4× oversampled, then low-pass decimated) so f₀ can vary continuously; each period draws its own jitter/shimmer. Aspiration is high-passed noise pulsed with the open phase. The source drives a cascade of 2-pole resonators at the predicted formant frequencies and bandwidths, plus higher-pole correction (neutral-tube resonances (2k−1)c/4L above the highest computed formant). The LF derivative already includes the +6 dB/oct lip-radiation characteristic. Output is DC-blocked, given 25 ms raised-cosine onset/offset and peak-normalised. `npx vite-node scripts/render-samples.ts` renders `samples/a-statement.wav` and `samples/i-question.wav` and prints an autocorrelation f₀-tracking check.
+
+## Additional Acoustic Models (TubeN Online)
+
+All frequency-domain models share one chain-matrix engine (`src/acoustics/chain.ts`): sections from lips→glottis, each `[cosh γl, Z_c sinh γl; sinh γl / Z_c, cosh γl]` with `γ = √(Z′Y′)`, `Z_c = √(Z′/Y′)`, `U_L/U_g = 1/(M₁₀ Z_L + M₁₁)` (closed glottis).
+
+### Badin & Fant (1984), `src/acoustics/badinFant.ts`
+P. Badin & G. Fant, "Notes on vocal tract computation", STL-QPSR 25(2-3):53–108.
+- Viscous series resistance `R = (S/A²)·√(ωρμ/2)` (Eq. 31a) and heat-conduction shunt conductance `G = S(η−1)/(ρc²)·√(λω/(2c_pρ))` (Eq. 31b); S = perimeter (circular), ρ = 1.14e-3, μ = 1.86e-4, λ = 0.055e-3, c_p = 0.24, η = 1.4, c = 35 300 cm/s (the paper's NT tube, 16.5444 cm, gives odd multiples of 500 Hz).
+- Wall impedance per unit length as in Fig. 11/Eq. 34: shunt `1/(jωL_w + R_w)` scaled with perimeter, tuned so that the closed-tube wall resonance is F_w = 190 Hz with B_w0 = 76 Hz (§2.3.3). Wall stiffness is neglected (as in the paper).
+- Radiation: the SKF network of Fig. 8, `(L₁ ∥ C ∥ R) + L₂` with `L₁ = 4.23e-4/√A₀`, `R = 45.9/A₀`, `C = 1.033e-7·A₀^1.5`, `L₂ = 7.11e-5/√A₀` (paper: within 0.5 % of the piston-in-sphere model).
+- Formants and bandwidths from the complex poles, found by linearising the determinant around each peak (§1.3.1), not 3-dB widths.
+- **Approximations:** Fig. 8 prints L₁ ∝ √A₀; we use 1/√A₀ because that is dimensionally consistent and matches Fig. 9 (normalised reactance ≈ 0.22 at 2 kHz for A = 2 cm²), so we treat it as a misprint. Walls are distributed along the tract rather than the paper's lumped area-dependent element, so Table VII(B)-style results differ slightly.
+
+Validation, NT tube (16.5444 cm × 6 cm²), paper values in brackets:
+
+| Condition | F1–F5 (Hz) | B1–B5 (Hz) |
+| --- | --- | --- |
+| SKF radiation + R&G, rigid walls (Table VII A) | 501.4 / 1507.1 / 2520.0 / 3540.8 / 4568.4 [502.2 / 1507.8 / 2521.7 / 3545.6 / 4580.4] | |
+| Radiation reactance only (Table IVa A) | 501.4 / 1507.7 / 2523.6 / 3552.5 / 4596.5 [507.2 / 1523.3 / 2550.6 / 3593.7 / 4652.5] | |
+| + walls, reactance only (Table IVa D) | 536.2 / 1519.7 / 2530.7 / 3557.7 / 4600.5 [539.7 / 1534.5 / 2557.4 / 3598.5 / 4656.4] | |
+| R&G only (Table VIII 1) | | 4.9 / 8.6 / 11.2 / 13.6 / 15.7 [4.8 / 8.7 / 11.4 / 13.8 / 15.9] |
+| Radiation only (Table VIII 2) | | 3.7 / 31.1 / 78.5 / 136.7 / 199.3 [2.8 / 29.5 / 80.1 / 142.1 / 205.3] |
+| Walls only (Table VIII 3) | | 9.4 / 1.2 / 0.4 / 0.2 / 0.1 [10.6 / 1.0 / 0.2 / 0.1 / 0.1] |
+| Full model (default; Table VIII 5) | 535.6 / 1519.0 / 2527.2 / 3546.0 / 4572.3 | 17.7 / 40.8 / 89.9 / 149.8 / 213.5 [18.3 / 39.2 / 91.6 / 155.3 / 219.7] |
+
+Known discrepancy: with no radiation at all (Table III), our R&G bandwidths are 5.5 / 9.5 / 12.3 / 14.5 / 16.5 Hz against 4.8 / 8.3 / 10.7 / 12.6 / 14.3. Our "reactance only" frequencies are about 1.2 % lower than Table IVa(A).
+
+### Kelly & Lochbaum (1962), `src/acoustics/kellyLochbaum.ts`
+- The tube is resampled into N equal sections of length `l = c/fs` (one-sample delay per direction), with N = round(L·fs_nom/c) and fs_eff = N·c/L, so the tract length is exact (fs_nom = 88.2 kHz by default).
+- Junction reflection (pressure waves) `r_k = (A_k − A_{k+1})/(A_k + A_{k+1})`; glottal reflection r_g = 0.98; lip termination = baffled-piston L∥R load turned into a first-order reflection filter by the bilinear transform; propagation loss 0.9995 per section per direction (stands in for all distributed losses).
+- Transfer function = FFT (radix-2, `src/acoustics/fft.ts`) of a 0.75 s impulse response, interpolated onto the 1 Hz grid; formants by peak picking with 3-dB bandwidths.
+- Convergence on Fant [a] (open lip end, r_g = 1, loss 0.9999): fs 22 050 → 738/1328/2745/4096/5012; 88 200 → 722/1289/2708/4000/4391; 352 800 → 719/1283/2693/3983/4361 = LF 1975 (718/1283/2693/3983/4361).
+- Optional time-domain path: `synthesizeKL` drives the same waveguide with the LF flow derivative at fs_eff and resamples (windowed sinc) to the output rate.
+
+### Sondhi & Schroeter (1987), `src/acoustics/sondhiSchroeter.ts`
+M. M. Sondhi & J. Schroeter, "A hybrid time-frequency domain articulatory speech synthesizer", IEEE Trans. ASSP 35(7):955–967 (IEEE, not JASA).
+- Per-unit-length line `Z′ = (ρ/A)(jω + α)`, `Y′ = (A/ρc²)(jω + β)`, with `α = √(jωc₁)` and `β = jω·ω₀²/((jω + a)jω + b) + α`; a = 130π, b = (30π)², c₁ = 4, ω₀² = (406π)², c = 35 000 cm/s, ρ = 1.14e-3.
+- Radiation: a pulsating sphere of radius r = √(A/π): `Z = ρc/(4πr²)·(r²ω² + jcrω)/(c² + r²ω²)`.
+- Formants by peak picking with 3-dB bandwidths.
+- **Caveat:** the primary paper was not accessible while implementing this; equations and constants come from secondary sources (Kaburagi 2019 Interspeech, and a 2014 Japanese derivation that reproduces the paper's Eqs.) and Sondhi & Schroeter's CRC handbook chapter. The radiation load is the common pulsating-sphere simplification. The paper's time-domain glottis/hybrid part is not implemented.
+
+### Mermelstein (1973) articulatory model, `src/articulatory/mermelstein.ts`
+P. Mermelstein, "Articulatory model for the study of speech production", JASA 53(4):1070–1082.
+- Midsagittal geometry in cm. The jaw rotates about a condyle pivot (with a small forward glide of 0.035 cm/°, an approximation); the tongue body is a circle (R = 2 cm) carried by the jaw and offset by tongue x/y; the tongue tip, lips (protrusion, opening), velum and hyoid are moved directly.
+- Sagittal distances are measured on Mermelstein's three-region grid: horizontal lines in the pharynx (0.5 cm), radial lines in the oral cavity (7.5°), vertical lines at the lips (0.4 cm). They are converted with `A = α·d^β` (pharynx 1.6/1.5, oral 1.8/1.5, lips 2.0/1.5; Heinz & Stevens-style coefficients), with a minimum area of 0.05 cm². The result is then resampled into N equal tubes.
+- **Approximations:** The contours are a hand-built simplification of Mermelstein's figure, not his digitised outlines. The velum reshapes the outline only (there is no nasal branch). The α/β coefficients are generic, not speaker-fitted. The presets come from a constrained random search toward textbook formants (lossy model, 20 tubes): neutral 498/1490/2502, [i] 266/2266/3005, [a] 709/1118/2626, [u] 318/874/2312 (with protruded, narrowed lips).
+
+### Cross-model check: uniform tube 17.5 cm × 5 cm² (ideal 504/1513/2521)
+
+| Model | F1–F5 (Hz) |
+| --- | --- |
+| Fant 1972 (lossy) | 511 / 1443 / 2400 / 3370 / 4348 |
+| LF 1975 (lossless) | 504 / 1513 / 2521 / 3530 / 4539 |
+| Badin & Fant 1984 | 513.7 / 1448.1 / 2405.8 / 3372.1 / 4344.6 |
+| Kelly–Lochbaum 1962 | 475 / 1430 / 2392 / 3364 / 4343 |
+| Sondhi–Schroeter 1987 | 519 / 1468 / 2446 / 3433 / 4426 |
+
+Lossy models put F2+ below c(2k−1)/4L because of the radiation end correction, and F1 above it because of the walls. KL is lowest because of its frequency-dependent piston reflection filter and the absence of a wall shunt.
 
 ## Validation Against Paper Table 2 & Fant et al. (1969)
 

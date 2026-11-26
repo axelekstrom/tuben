@@ -1,4 +1,5 @@
-import type { FormantResult } from './model';
+import type { FormantResult, TubeSection } from './model';
+import { makeKLTract, runKL, type KLOptions } from './kellyLochbaum';
 import { lfDerivative, lfParamsFromRd } from './glottal';
 import { makeContourFn, type ContourPoint } from './contour';
 
@@ -242,6 +243,94 @@ export function synthesizeVowel(
   const scale = peak > 1e-12 ? 0.9 / peak : 0;
   for (let i = 0; i < numSamples; i++) out[i] = work[i] * scale;
 
+  return { samples: out, sampleRate, f0Track };
+}
+
+/**
+ * Band-limited resampling by windowed-sinc interpolation (Blackman window,
+ * cutoff 0.45·min(fsIn, fsOut)). Used for the KL waveguide path, which runs at
+ * fs_eff = N·c/L (typically ≈ 88 kHz) and is brought down to the output rate.
+ */
+export function resampleSinc(x: Float64Array, fsIn: number, fsOut: number, numOut: number): Float64Array {
+  const y = new Float64Array(numOut);
+  const fc = (0.45 * Math.min(fsIn, fsOut)) / fsIn; // cycles per input sample
+  const half = Math.ceil(8 / fc / 2) ; // ≈ 8 zero crossings each side
+  for (let n = 0; n < numOut; n++) {
+    const t = (n * fsIn) / fsOut;
+    const c = Math.floor(t);
+    let acc = 0;
+    for (let k = c - half; k <= c + half; k++) {
+      if (k < 0 || k >= x.length) continue;
+      const d = t - k;
+      const arg = 2 * fc * d;
+      const sinc = Math.abs(arg) < 1e-9 ? 1 : Math.sin(Math.PI * arg) / (Math.PI * arg);
+      const w = 0.42 + 0.5 * Math.cos((Math.PI * d) / (half + 1)) + 0.08 * Math.cos((2 * Math.PI * d) / (half + 1));
+      acc += x[k] * 2 * fc * sinc * w;
+    }
+    y[n] = acc;
+  }
+  return y;
+}
+
+/**
+ * Optional time-domain path: drive a Kelly–Lochbaum (1962) waveguide of the
+ * current tube with the LF flow derivative (dUg/dt ⇒ the output is dU_L/dt,
+ * i.e. radiated pressure up to a constant), then resample to the output rate.
+ */
+export function synthesizeKL(
+  sections: TubeSection[],
+  s: SynthSettings,
+  klOpts: KLOptions = {}
+): { samples: Float32Array; sampleRate: number; f0Track: Float64Array } {
+  const sampleRate = s.sampleRate;
+  const numOut = Math.max(1, Math.round(sampleRate * s.durationSec));
+  if (sections.length === 0) {
+    return { samples: new Float32Array(numOut), sampleRate, f0Track: new Float64Array(numOut) };
+  }
+  const tract = makeKLTract(sections, klOpts);
+  const nIn = Math.ceil(tract.fs * s.durationSec) + 64;
+  const { source } = generateLfSource(nIn, tract.fs, {
+    durationSec: s.durationSec,
+    contour: s.contour,
+    shiftSt: s.shiftSt,
+    rd: s.rd,
+    aspiration: s.aspiration,
+    jitter: s.jitter,
+    shimmer: s.shimmer,
+    sampleRate: tract.fs
+  });
+  const lips = runKL(tract, source, klOpts, nIn);
+  const work = resampleSinc(lips, tract.fs, sampleRate, numOut);
+  const { f0Track } = generateLfSource(numOut, sampleRate, {
+    durationSec: s.durationSec,
+    contour: s.contour,
+    shiftSt: s.shiftSt,
+    rd: s.rd,
+    jitter: s.jitter,
+    shimmer: s.shimmer,
+    sampleRate
+  });
+  // DC blocker, fades, normalisation (as in the formant path)
+  const R = Math.exp((-2 * Math.PI * 20) / sampleRate);
+  let xPrev = 0;
+  let yPrev = 0;
+  for (let i = 0; i < numOut; i++) {
+    const y = work[i] - xPrev + R * yPrev;
+    xPrev = work[i];
+    yPrev = y;
+    work[i] = y;
+  }
+  const fadeSamples = Math.min(Math.floor(numOut / 3), Math.round(0.025 * sampleRate));
+  for (let i = 0; i < fadeSamples; i++) {
+    const w = 0.5 * (1 - Math.cos((Math.PI * i) / fadeSamples));
+    work[i] *= w;
+    work[numOut - 1 - i] *= w;
+  }
+  let peak = 0;
+  for (let i = 0; i < numOut; i++) peak = Math.max(peak, Math.abs(work[i]));
+  const out = new Float32Array(numOut);
+  const scale = peak > 1e-12 ? 0.9 / peak : 0;
+  for (let i = 0; i < numOut; i++) out[i] = work[i] * scale;
   return { samples: out, sampleRate, f0Track };
 }
 

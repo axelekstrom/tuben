@@ -1,4 +1,4 @@
-import type { AcousticsOutput, TubeSection } from '../acoustics/model';
+import { ACOUSTIC_MODELS, type AcousticsOutput, type TubeSection } from '../acoustics/model';
 import type { ContourPoint } from '../acoustics/contour';
 import { drawContourPanel } from './contourEditor';
 
@@ -36,7 +36,9 @@ export function renderTransferPlot(
     title:
       acoustics.model === 'lossy'
         ? 'Vocal Tract Transfer Function (Fant 1972 Lossy Transmission Line)'
-        : 'Vocal Tract Transfer Function (LF 1975 Cascade Equivalent)',
+        : acoustics.model === 'lossless'
+          ? 'Vocal Tract Transfer Function (LF 1975 Cascade Equivalent)'
+          : `Vocal Tract Transfer Function (${ACOUSTIC_MODELS.find((m) => m.id === acoustics.model)?.label ?? acoustics.model})`,
     showTitle: true
   });
 }
@@ -354,7 +356,11 @@ function drawPeakPanel(
   ctx.font = '600 13px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(
-    model === 'lossy' ? 'Peak Function (Lossy Chain Determinant)' : 'Peak Function: Determinant (LF 1975)',
+    model === 'lossy'
+      ? 'Peak Function (Lossy Chain Determinant)'
+      : model === 'lossless'
+        ? 'Peak Function: Determinant (LF 1975)'
+        : `Peak Function 1/(1+|D|²) — ${ACOUSTIC_MODELS.find((m) => m.id === model)?.label ?? model}`,
     ox + pad.left + pw / 2,
     oy + 18
   );

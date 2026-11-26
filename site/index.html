@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
     <title>TubeN Online — Vocal Tract Tube Modeling &amp; Vowel Synthesis</title>
-    <script type="module" crossorigin src="./assets/index-B-SD-qFQ.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BT5DrlSw.css">
+    <script type="module" crossorigin src="./assets/index-DSn2sY59.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BC4iqNaf.css">
   </head>
   <body>
     <div class="app-shell">
@@ -31,7 +31,10 @@
             <span>Model</span>
             <select id="acoustic-model">
               <option value="lossy" selected>Lossy (Fant 1972)</option>
-              <option value="lossless">Lossless (LF 1975)</option>
+              <option value="lossless">Lossless (Liljencrants–Fant 1975)</option>
+              <option value="badin-fant-1984">Badin &amp; Fant (1984)</option>
+              <option value="kelly-lochbaum-1962">Kelly–Lochbaum (1962)</option>
+              <option value="sondhi-schroeter-1987">Sondhi–Schroeter (1987)</option>
             </select>
           </label>
         </div>
@@ -107,6 +110,25 @@
             </div>
             <canvas id="transfer-canvas" class="plot-canvas"></canvas>
           </section>
+          <section class="card compare-card" data-card-id="compare">
+            <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
+              <h2 class="card-title">Compare Models</h2>
+              <span class="compare-actions">
+                <label class="chk"><input type="checkbox" id="chk-compare" checked /> Compare</label>
+                <button id="btn-compare-copy" class="btn btn-small" type="button">Copy CSV</button>
+                <button id="btn-compare-csv" class="btn btn-small" type="button">Export CSV</button>
+              </span>
+            </div>
+            <div id="compare-body">
+              <canvas id="compare-canvas" class="plot-canvas compare-canvas"></canvas>
+              <div class="compare-table-wrap">
+                <table class="data-table compare-table" id="compare-table"></table>
+              </div>
+              <p class="hint">Curves normalised to 0 dB at the lowest frequency. Bandwidths: 3-dB widths, except Badin–Fant (complex poles). LF 1975 is lossless: no bandwidths, and its curve is drawn from cascade resonators with nominal bandwidths up to the requested formants.</p>
+            </div>
+            <div id="compare-off" class="hint" hidden>Comparison is off. Tick “Compare” to compute all five models.</div>
+          </section>
           <section class="card synth-card" data-card-id="voice-source">
             <div class="card-head">
               <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
@@ -131,6 +153,12 @@
                 <label class="slider-field">
                   <span>f₀ shift <output id="out-shift">0 st</output></span>
                   <input id="in-shift" type="range" min="-12" max="12" step="1" value="0" />
+                </label>
+                <label class="mini-select" title="Formant cascade uses the selected model's formants; KL waveguide runs the tube itself in the time domain">Path
+                  <select id="sel-synth-path">
+                    <option value="formant" selected>Formant cascade (default)</option>
+                    <option value="kl">Kelly–Lochbaum waveguide</option>
+                  </select>
                 </label>
                 <div class="synth-row">
                   <label class="chk" title="Small random period (0.5 %) and amplitude (3 %) perturbations"><input type="checkbox" id="chk-jitter" checked /> Jitter &amp; shimmer</label>
@@ -202,6 +230,27 @@
                   <tbody></tbody>
                 </table>
               </div>
+          </section>
+          <section class="card artic-card" data-card-id="articulatory">
+            <div class="card-head">
+              <span class="drag-grip" title="Drag to move this panel" aria-label="Drag to move">⠇</span>
+              <h2 class="card-title">Articulatory (Mermelstein)</h2>
+            </div>
+            <div class="artic-presets btn-grid-4">
+              <button class="btn btn-small" data-artic-preset="neutral" type="button">neutral</button>
+              <button class="btn btn-small" data-artic-preset="i" type="button">[i]</button>
+              <button class="btn btn-small" data-artic-preset="a" type="button">[a]</button>
+              <button class="btn btn-small" data-artic-preset="u" type="button">[u]</button>
+            </div>
+            <canvas id="artic-canvas" class="artic-canvas"></canvas>
+            <div id="artic-info" class="contour-readout"></div>
+            <div class="artic-send-row">
+              <label class="mini-select">Tubes <input id="artic-ntubes" type="number" min="4" max="60" step="1" value="20" /></label>
+              <label class="chk" title="Update the tube editor continuously while moving sliders"><input type="checkbox" id="artic-live" /> Live link</label>
+              <button id="btn-artic-send" class="btn btn-primary btn-small" type="button">Send to tube editor</button>
+            </div>
+            <div class="artic-sliders"></div>
+            <p class="hint">Mermelstein (1973)-style geometry; areas from A = α·d^β (Heinz &amp; Stevens style). Approximate: see README.</p>
           </section>
         </div>
       </main>

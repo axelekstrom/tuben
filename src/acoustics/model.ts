@@ -1,9 +1,27 @@
+import { findPeaks, measureBandwidth3dB, refinePeakFreq } from './peaks';
+import { computeBadinFant } from './badinFant';
+import { computeSondhiSchroeter } from './sondhiSchroeter';
+import { computeKellyLochbaum } from './kellyLochbaum';
+
 export interface TubeSection {
   length: number; // cm (> 0)
   area: number;   // cm^2 (> 0)
 }
 
-export type AcousticModelType = 'lossy' | 'lossless';
+export type AcousticModelType =
+  | 'lossy'              // Fant (1972) lossy transmission line (original TubeN Online default)
+  | 'lossless'           // Liljencrants & Fant (1975) lossless determinant recursion
+  | 'badin-fant-1984'    // Badin & Fant (1984) lossy chain matrix, SKF radiation, distributed walls
+  | 'kelly-lochbaum-1962'// Kelly & Lochbaum (1962) reflection-coefficient waveguide
+  | 'sondhi-schroeter-1987'; // Sondhi & Schroeter (1987) frequency-domain chain matrices
+
+export const ACOUSTIC_MODELS: { id: AcousticModelType; label: string; short: string; color: string }[] = [
+  { id: 'lossy', label: 'Lossy (Fant 1972)', short: 'Fant 1972', color: '#1d5bbf' },
+  { id: 'lossless', label: 'Lossless (LF 1975)', short: 'LF 1975', color: '#64748b' },
+  { id: 'badin-fant-1984', label: 'Badin & Fant (1984)', short: 'Badin–Fant 1984', color: '#c2410c' },
+  { id: 'kelly-lochbaum-1962', label: 'Kelly–Lochbaum (1962)', short: 'Kelly–Lochbaum 1962', color: '#15803d' },
+  { id: 'sondhi-schroeter-1987', label: 'Sondhi–Schroeter (1987)', short: 'Sondhi–Schroeter 1987', color: '#9333ea' }
+];
 
 export interface FormantResult {
   index: number;      // 1-based (F1, F2, ...)
@@ -21,6 +39,7 @@ export interface AcousticsOptions {
   mu?: number;              // air dynamic viscosity in dyn*s/cm^2, default 1.86e-4
   wallMass?: number;        // Fant 1972 effective wall mass M_w in g/cm^2, default 1.5
   wallResistance?: number;  // Fant 1972 wall resistance R_w in dyn*s/cm^3, default 1600
+  klSampleRate?: number;    // Kelly–Lochbaum nominal sample rate (Hz), default 88200
 }
 
 export interface AcousticsOutput {
@@ -30,6 +49,7 @@ export interface AcousticsOutput {
   transferDb: Float64Array;   // 20*log10|H(f)| in dB
   formants: FormantResult[];
   totalLength: number;
+  note?: string;            // model-specific info (e.g. KL effective sample rate)
 }
 
 /**
@@ -55,114 +75,6 @@ function complexCoshSinh(a: number, b: number): [number, number, number, number]
   const cb = Math.cos(b);
   const sb = Math.sin(b);
   return [cha * cb, sha * sb, sha * cb, cha * sb];
-}
-
-/**
- * Find local maxima in an array with minimum spacing and prominence.
- */
-function findPeaks(
-  y: Float64Array,
-  freqs: Float64Array,
-  minFreq: number,
-  minDistanceHz: number,
-  minProminence: number,
-  maxPeaks: number
-): number[] {
-  const n = y.length;
-  const candidates: number[] = [];
-  for (let i = 1; i < n - 1; i++) {
-    if (freqs[i] < minFreq) continue;
-    if (y[i] > y[i - 1] && y[i] >= y[i + 1]) {
-      // Check prominence within +/- minDistanceHz window (or nearest higher peak)
-      let leftMin = y[i];
-      for (let j = i - 1; j >= 0; j--) {
-        if (y[j] < leftMin) leftMin = y[j];
-        if (y[j] > y[i]) break;
-      }
-      let rightMin = y[i];
-      for (let j = i + 1; j < n; j++) {
-        if (y[j] < rightMin) rightMin = y[j];
-        if (y[j] > y[i]) break;
-      }
-      const prom = y[i] - Math.max(leftMin, rightMin);
-      if (prom >= minProminence) {
-        candidates.push(i);
-      }
-    }
-  }
-
-  // Enforce minimum peak-to-peak frequency distance, keeping taller peaks first
-  const byHeight = [...candidates].sort((a, b) => y[b] - y[a]);
-  const kept: number[] = [];
-  for (const idx of byHeight) {
-    const f = freqs[idx];
-    if (kept.every((k) => Math.abs(freqs[k] - f) >= minDistanceHz)) {
-      kept.push(idx);
-    }
-  }
-  kept.sort((a, b) => a - b);
-  return kept.slice(0, maxPeaks);
-}
-
-/**
- * Parabolic interpolation around discrete peak index for sub-Hz precision.
- */
-function refinePeakFreq(y: Float64Array, freqs: Float64Array, idx: number): number {
-  if (idx <= 0 || idx >= y.length - 1) return freqs[idx];
-  const y0 = y[idx - 1];
-  const y1 = y[idx];
-  const y2 = y[idx + 1];
-  const denom = y0 - 2 * y1 + y2;
-  if (Math.abs(denom) < 1e-12) return freqs[idx];
-  const delta = Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / denom));
-  const step = freqs[1] - freqs[0];
-  return freqs[idx] + delta * step;
-}
-
-/**
- * Measure 3-dB bandwidth from dB magnitude curve around peak index.
- */
-function measureBandwidth3dB(db: Float64Array, freqs: Float64Array, idx: number): number {
-  const thresh = db[idx] - 3.010299956639812;
-  const step = freqs[1] - freqs[0];
-
-  let leftF = freqs[0];
-  for (let i = idx - 1; i >= 0; i--) {
-    if (db[i] <= thresh) {
-      const frac = (thresh - db[i]) / Math.max(db[i + 1] - db[i], 1e-9);
-      leftF = freqs[i] + frac * step;
-      break;
-    }
-    if (i > 0 && db[i - 1] > db[i] && db[i] > thresh) {
-      // Hit a valley higher than -3 dB; mirror half-bandwidth from right side if available
-      leftF = NaN;
-      break;
-    }
-  }
-
-  let rightF = freqs[freqs.length - 1];
-  for (let i = idx + 1; i < db.length; i++) {
-    if (db[i] <= thresh) {
-      const frac = (thresh - db[i]) / Math.max(db[i - 1] - db[i], 1e-9);
-      rightF = freqs[i] - frac * step;
-      break;
-    }
-    if (i < db.length - 1 && db[i + 1] > db[i] && db[i] > thresh) {
-      rightF = NaN;
-      break;
-    }
-  }
-
-  if (Number.isFinite(leftF) && Number.isFinite(rightF)) {
-    return Math.max(10, rightF - leftF);
-  }
-  if (Number.isFinite(leftF)) {
-    return Math.max(10, 2 * (freqs[idx] - leftF));
-  }
-  if (Number.isFinite(rightF)) {
-    return Math.max(10, 2 * (rightF - freqs[idx]));
-  }
-  return 80;
 }
 
 /**
@@ -227,6 +139,16 @@ export function computeAcoustics(
   const totalLength = sections.reduce((acc, s) => acc + s.length, 0);
   const freqs = new Float64Array(topFreq);
   for (let i = 0; i < topFreq; i++) freqs[i] = i + 1;
+
+  if (model === 'badin-fant-1984' || model === 'sondhi-schroeter-1987' || model === 'kelly-lochbaum-1962') {
+    const r =
+      model === 'badin-fant-1984'
+        ? computeBadinFant(sections, freqs, numFormants)
+        : model === 'sondhi-schroeter-1987'
+          ? computeSondhiSchroeter(sections, freqs, numFormants)
+          : computeKellyLochbaum(sections, freqs, numFormants, { sampleRate: options.klSampleRate });
+    return { model, freqs, totalLength, ...r };
+  }
 
   if (model === 'lossless') {
     // Liljencrants & Fant (1975) determinant method: l = [0, ...L], a = [1, ...A]

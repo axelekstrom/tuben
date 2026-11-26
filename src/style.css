@@ -715,3 +715,93 @@ body.is-dragging * {
     grid-template-columns: 1fr;
   }
 }
+
+/* Compare models & articulatory panels */
+.btn-small {
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+
+.compare-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.compare-canvas {
+  height: 280px;
+}
+
+.compare-table-wrap {
+  overflow-x: auto;
+  margin-top: 6px;
+}
+
+.compare-table th {
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.compare-table td {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-table .bw {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.btn-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.artic-canvas {
+  width: 100%;
+  height: 280px;
+  display: block;
+  margin: 8px 0 4px;
+  border: 1px solid #edf0f5;
+  border-radius: 8px;
+}
+
+.artic-send-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+
+.artic-send-row input[type='number'] {
+  width: 52px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+
+.artic-sliders {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 7px;
+}
+
+@container (min-width: 520px) {
+  .artic-sliders {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 14px;
+  }
+}
+.artic-card { container-type: inline-size; }

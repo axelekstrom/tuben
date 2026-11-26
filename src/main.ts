@@ -5,12 +5,15 @@ import {
   type AcousticsOutput,
   type TubeSection
 } from './acoustics/model';
+import { compareModels, comparisonCsv, renderComparePlot, renderCompareTable, type ModelComparison } from './ui/comparePanel';
+import { ArticulatoryPanel } from './ui/articulatoryPanel';
 import { FANT_1970_PRESETS, FOUR_TUBE_PRESETS, type TubePreset } from './acoustics/presets';
 import {
   DEFAULT_SYNTH_SETTINGS,
   encodeWav,
   formatTimestampFilename,
   synthesizeWithSettings,
+  synthesizeKL,
   type SynthSettings
 } from './acoustics/synth';
 import { getContourPreset, makeContourFn } from './acoustics/contour';
@@ -75,6 +78,10 @@ const selRate = document.getElementById('sel-rate') as HTMLSelectElement;
 const selContour = document.getElementById('sel-contour') as HTMLSelectElement;
 const contourCanvas = document.getElementById('contour-canvas') as HTMLCanvasElement;
 const contourReadout = document.getElementById('contour-readout') as HTMLSpanElement;
+const chkCompare = document.getElementById('chk-compare') as HTMLInputElement;
+const compareCanvas = document.getElementById('compare-canvas') as HTMLCanvasElement;
+const compareTable = document.getElementById('compare-table') as HTMLTableElement;
+const selSynthPath = document.getElementById('sel-synth-path') as HTMLSelectElement;
 
 let modalMode: 'add' | 'alter' = 'add';
 let audioCtx: AudioContext | null = null;
@@ -135,7 +142,7 @@ function recomputeAndRender(customStatus?: string): void {
       tr.innerHTML = `
         <td><strong>F${fmt.index}</strong></td>
         <td>${fmt.frequency}</td>
-        <td>${state.model === 'lossy' ? fmt.bandwidth : '—'}</td>
+        <td>${state.model !== 'lossless' ? fmt.bandwidth : '—'}</td>
         <td>${fmt.magnitudeDb.toFixed(1)}</td>
       `;
       formantTableBody.appendChild(tr);
@@ -171,6 +178,7 @@ function recomputeAndRender(customStatus?: string): void {
   // Transfer plot
   const plotW = Math.max(200, transferCanvas.clientWidth || 860);
   renderTransferPlot(transferCanvas, state.acoustics, plotW, 260);
+  scheduleCompare();
 
   if (customStatus) {
     setStatus(customStatus);
@@ -276,7 +284,10 @@ function playCurrentVowel(): { samples: Float32Array; sampleRate: number } | nul
   }
 
   const totalLen = state.sections.reduce((acc, s) => acc + s.length, 0);
-  const { samples, sampleRate } = synthesizeWithSettings(state.acoustics.formants, state.synth, totalLen);
+  const { samples, sampleRate } =
+    synthPath === 'kl'
+      ? synthesizeKL(state.sections, state.synth)
+      : synthesizeWithSettings(state.acoustics.formants, state.synth, totalLen);
 
   try {
     const AudioCtor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -466,7 +477,7 @@ function describeSynth(): string {
   const fn = makeContourFn(s.contour, s.shiftSt);
   const a = Math.round(fn(0));
   const b = Math.round(fn(1));
-  return `${s.durationSec.toFixed(2)} s, f0 ${a}→${b} Hz, Rd ${s.rd.toFixed(2)}, ${(s.sampleRate / 1000).toFixed(s.sampleRate % 1000 ? 2 : 0)} kHz`;
+  return `${synthPath === 'kl' ? 'KL waveguide, ' : ''}${s.durationSec.toFixed(2)} s, f0 ${a}→${b} Hz, Rd ${s.rd.toFixed(2)}, ${(s.sampleRate / 1000).toFixed(s.sampleRate % 1000 ? 2 : 0)} kHz`;
 }
 
 function updateSynthOutputs(): void {
@@ -560,11 +571,94 @@ const contourResize = new ResizeObserver(() => {
 contourResize.observe(contourCanvas);
 updateSynthOutputs();
 
+// ---- Compare models ----
+let comparison: ModelComparison | null = null;
+let compareTimer: number | undefined;
+function compareEnabled(): boolean {
+  return chkCompare.checked;
+}
+function drawCompare(): void {
+  if (!compareEnabled()) return;
+  renderComparePlot(compareCanvas, comparison, Math.max(240, compareCanvas.clientWidth || 860), 280);
+}
+function runCompare(): void {
+  comparison = state.sections.length ? compareModels(state.sections, 5) : null;
+  renderCompareTable(compareTable, comparison, 5);
+  drawCompare();
+}
+function scheduleCompare(): void {
+  if (!compareEnabled()) return;
+  if (compareTimer !== undefined) window.clearTimeout(compareTimer);
+  compareTimer = window.setTimeout(() => {
+    compareTimer = undefined;
+    runCompare();
+  }, 120);
+}
+function syncCompareVisibility(): void {
+  (document.getElementById('compare-body') as HTMLElement).hidden = !compareEnabled();
+  (document.getElementById('compare-off') as HTMLElement).hidden = compareEnabled();
+}
+chkCompare.addEventListener('change', () => {
+  syncCompareVisibility();
+  if (compareEnabled()) runCompare();
+});
+document.getElementById('btn-compare-copy')?.addEventListener('click', async () => {
+  if (!comparison) runCompare();
+  if (!comparison) return;
+  const csv = comparisonCsv(comparison);
+  try {
+    await navigator.clipboard.writeText(csv);
+    setStatus('Model comparison copied to clipboard as CSV.');
+  } catch {
+    setStatus(`Clipboard unavailable. CSV:\n${csv}`);
+  }
+});
+document.getElementById('btn-compare-csv')?.addEventListener('click', () => {
+  if (!comparison) runCompare();
+  if (!comparison) return;
+  const filename = `tuben-models-${formatTimestampFilename(new Date(), 'csv')}`;
+  downloadBlob(new Blob([comparisonCsv(comparison)], { type: 'text/csv' }), filename);
+  setStatus(`Exported model comparison: ${filename}`);
+});
+new ResizeObserver(() => drawCompare()).observe(compareCanvas);
+
+// ---- Synthesis path ----
+let synthPath: 'formant' | 'kl' = 'formant';
+selSynthPath.addEventListener('change', () => {
+  synthPath = selSynthPath.value === 'kl' ? 'kl' : 'formant';
+  setStatus(
+    synthPath === 'kl'
+      ? 'Synthesis path: Kelly–Lochbaum waveguide (time domain, runs the tube directly).'
+      : 'Synthesis path: formant cascade using the selected model\'s formants (default).'
+  );
+});
+
+// ---- Articulatory (Mermelstein) ----
+const articInfo = document.getElementById('artic-info') as HTMLElement;
+const articPanel = new ArticulatoryPanel({
+  root: document.querySelector('[data-card-id="articulatory"]') as HTMLElement,
+  canvas: document.getElementById('artic-canvas') as HTMLCanvasElement,
+  onInfo: (t) => (articInfo.textContent = t),
+  onSend: (tubes, label) => {
+    state.sections = tubes;
+    state.selectedIndex = null;
+    state.activePresetId = null;
+    recomputeAndRender(
+      `Mermelstein ${label}: ${tubes.length} tubes sent to the tube editor (L = ${tubes
+        .reduce((a, t) => a + t.length, 0)
+        .toFixed(2)} cm).`
+    );
+  }
+});
+new ResizeObserver(() => articPanel.render()).observe(document.getElementById('artic-canvas') as HTMLCanvasElement);
+
 // ---- Rearrangeable panels ----
 function redrawAfterLayout(): void {
   const w = Math.max(200, transferCanvas.clientWidth || 860);
   renderTransferPlot(transferCanvas, state.acoustics, w, 260);
   contourEditor.resize(Math.max(200, contourCanvas.clientWidth || 600), 190);
+  drawCompare();
+  articPanel.render();
 }
 const layout = initRearrangeableLayout(document.getElementById('workspace') as HTMLElement, redrawAfterLayout);
 document.getElementById('btn-reset-layout')?.addEventListener('click', () => {
@@ -575,6 +669,11 @@ document.getElementById('btn-reset-layout')?.addEventListener('click', () => {
 // Boot with [i] example (or URL query param ?preset=...)
 const params = new URLSearchParams(window.location.search);
 const presetParam = params.get('preset');
+const modelParam = params.get('model');
+if (modelParam && [...acousticModelEl.options].some((o) => o.value === modelParam)) {
+  acousticModelEl.value = modelParam;
+  state.model = modelParam as AcousticModelType;
+}
 if (presetParam === '4tube-a') loadPreset(FOUR_TUBE_PRESETS.a);
 else if (presetParam === '4tube-i') loadPreset(FOUR_TUBE_PRESETS.i);
 else if (presetParam === '4tube-u') loadPreset(FOUR_TUBE_PRESETS.u);
