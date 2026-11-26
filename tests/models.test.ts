@@ -5,7 +5,7 @@ import { computeKellyLochbaum, makeKLTract, resampleAreaFunction } from '../src/
 import { computeSondhiSchroeter } from '../src/acoustics/sondhiSchroeter';
 import { fft } from '../src/acoustics/fft';
 import { FANT_1970_PRESETS } from '../src/acoustics/presets';
-import { MERMELSTEIN_PRESETS, mermelsteinTubes } from '../src/articulatory/mermelstein';
+import { MERMELSTEIN_PRESETS, mermelsteinTubes, resampleSections, tubeBoundaries } from '../src/articulatory/mermelstein';
 import { compareModels, comparisonCsv } from '../src/ui/comparePanel';
 import { synthesizeKL, resampleSinc, DEFAULT_SYNTH_SETTINGS } from '../src/acoustics/synth';
 
@@ -157,6 +157,35 @@ describe('Mermelstein (1973) articulatory model', () => {
       const L = r.raw.reduce((s, x) => s + x.length, 0);
       expect(r.tubes.reduce((s, x) => s + x.length, 0)).toBeCloseTo(L, 2) // section lengths are rounded to 0.001 cm;
       r.tubes.forEach((t) => expect(t.area).toBeGreaterThan(0));
+    }
+  });
+});
+
+describe('Mermelstein N-tube drawing support', () => {
+  it('resampleSections returns exactly N equal sections with total length preserved', () => {
+    const raw = mermelsteinTubes(MERMELSTEIN_PRESETS.a, 20).raw;
+    const L = raw.reduce((s, x) => s + x.length, 0);
+    for (const n of [4, 8, 13, 40, 60]) {
+      const t = resampleSections(raw, n);
+      expect(t.length).toBe(n);
+      expect(t.reduce((s, x) => s + x.length, 0)).toBeCloseTo(L, 2);
+      t.forEach((x) => expect(x.length).toBeCloseTo(L / n, 3));
+    }
+  });
+  it('tubeBoundaries gives N + 1 cross-lines equally spaced along the same centreline length', () => {
+    for (const k of ['neutral', 'i', 'a', 'u'] as const) {
+      const r = mermelsteinTubes(MERMELSTEIN_PRESETS[k], 20);
+      const L = r.raw.reduce((s, x) => s + x.length, 0);
+      for (const n of [8, 20, 40]) {
+        const b = tubeBoundaries(r.geometry, n);
+        expect(b.length).toBe(n + 1);
+        expect(b[0].s).toBe(0);
+        expect(b[n].s).toBeCloseTo(L, 6);
+        for (let i = 1; i <= n; i++) expect(b[i].s - b[i - 1].s).toBeCloseTo(L / n, 9);
+        expect(Math.abs(b[n].m.x - r.geometry.lipEnd)).toBeLessThanOrEqual(0.0501); // ends at the lip end (areaFunction drops a < 0.05 cm tail)
+        // boundaries move along the tract: centreline points are distinct
+        for (let i = 1; i <= n; i++) expect(Math.hypot(b[i].m.x - b[i - 1].m.x, b[i].m.y - b[i - 1].m.y)).toBeGreaterThan(0);
+      }
     }
   });
 });

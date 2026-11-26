@@ -313,3 +313,59 @@ export function mermelsteinTubes(p: MermelsteinParams, n = 20): { geometry: Merm
   const raw = areaFunction(geometry);
   return { geometry, raw, tubes: resampleSections(raw, Math.max(2, Math.round(n))) };
 }
+
+export interface TubeBoundary {
+  a: Pt;   // point on the posterior/superior wall
+  b: Pt;   // point on the anterior/inferior wall
+  m: Pt;   // centreline point
+  s: number; // distance along the centreline from the glottis (cm)
+}
+
+/**
+ * Boundaries of n equal-length tubes along the centreline used by areaFunction
+ * (glottis → lips, n + 1 entries). Each boundary is a cross-line obtained by
+ * interpolating the neighbouring grid lines' wall points at that arc length,
+ * so section k spans boundaries k and k+1 and matches tubes[n − 1 − k].
+ */
+export function tubeBoundaries(g: MermelsteinGeometry, n: number): TubeBoundary[] {
+  const lines = g.gridLines;
+  if (lines.length === 0) return [];
+  const mid = (l: { a: Pt; b: Pt }) => ({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 });
+  const shift = (p: Pt, dx: number, dy: number) => ({ x: p.x + dx, y: p.y + dy });
+  const first = lines[0];
+  const fm = mid(first);
+  const start = { x: 0.7, y: g.glottis.y };
+  const rail: { a: Pt; b: Pt; m: Pt; s: number }[] = [
+    { a: shift(first.a, start.x - fm.x, start.y - fm.y), b: shift(first.b, start.x - fm.x, start.y - fm.y), m: start, s: 0 }
+  ];
+  let s = 0;
+  let prev = start;
+  for (const l of lines) {
+    const m = mid(l);
+    const len = dist(prev, m);
+    if (len <= 1e-3) continue; // same rule as areaFunction
+    s += len;
+    rail.push({ a: l.a, b: l.b, m, s });
+    prev = m;
+  }
+  const last = lines[lines.length - 1];
+  const lm = mid(last);
+  if (g.lipEnd - lm.x > 0.05) {
+    const dx = g.lipEnd - lm.x;
+    s += dx;
+    rail.push({ a: shift(last.a, dx, 0), b: shift(last.b, dx, 0), m: { x: g.lipEnd, y: lm.y }, s });
+  }
+  const L = s;
+  const out: TubeBoundary[] = [];
+  let j = 0;
+  const lerp = (p: Pt, q: Pt, t: number) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+  for (let k = 0; k <= n; k++) {
+    const target = (k / n) * L;
+    while (j < rail.length - 2 && rail[j + 1].s < target) j++;
+    const r0 = rail[j];
+    const r1 = rail[Math.min(j + 1, rail.length - 1)];
+    const t = r1.s > r0.s ? Math.min(1, Math.max(0, (target - r0.s) / (r1.s - r0.s))) : 0;
+    out.push({ a: lerp(r0.a, r1.a, t), b: lerp(r0.b, r1.b, t), m: lerp(r0.m, r1.m, t), s: target });
+  }
+  return out;
+}
