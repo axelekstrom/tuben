@@ -1,18 +1,32 @@
 # TubeN Online
 
-**TubeN Online** is a browser implementation of **TubeN** — vocal tract tube modeling, acoustic transfer function calculation, formant extraction, vowel synthesis with an LF voice source and editable f₀ contour, and Figure-3-style plotting — inspired by Zhang, Song, Tu, Edlund, Beskow, & Ekström (2024), *"Modeling, synthesis and 3D printing of tube vocal tract models with a codeless graphical user interface"*, and grounded in Liljencrants & Fant (1975) and Fant (1972).
+**Live app: https://axelekstrom.github.io/tuben/**
 
-> **Scope note:** TubeN Online implements the tube model editor, acoustics engine, vowel synthesis (LF glottal source, adjustable duration 0.2–3 s, editable f₀ contour), and the **Illustrate** view (PNG export). 3D printing / STL export and formant trajectories are excluded.
+TubeN Online is a browser-based recreation of [TubeN](https://github.com/jbeskow/tuben), a vocal-tract tube model for formant prediction and vowel synthesis. You describe the vocal tract as a chain of cylindrical tube sections (lips → glottis). The app then:
 
-## Quick Start
+- computes the acoustic transfer function, formants and bandwidths with five acoustic models (Fant 1972, Liljencrants & Fant 1975, Badin & Fant 1984, Kelly & Lochbaum 1962, Sondhi & Schroeter 1987), shown side by side in a **Compare Models** view with CSV export;
+- synthesizes vowels with an LF glottal source (Rd voice quality, jitter/shimmer, aspiration), adjustable duration (0.2–3 s) and an editable f₀ contour, using either a formant cascade or a time-domain Kelly–Lochbaum waveguide;
+- includes a **Mermelstein (1973)-style articulatory model** (jaw, tongue, lips, velum, hyoid; adjustable total vocal-tract length) that generates an N-tube area function for the tube editor;
+- draws **Illustrate** figures (area function, peak function, transfer function, f₀) with PNG export;
+- has draggable, rearrangeable panels whose layout is saved in your browser.
+
+It is a static site with no backend. Everything runs in the browser.
+
+![Compare models](screens/compare-models.png)
+
+## Run locally
+
+Requires Node.js 18+ (CI uses Node 20).
 
 ```bash
-npm install
-npm test        # Run Vitest acoustic, synthesis, and file I/O unit tests
-npm run build   # Type-check and build static site into ./site/
+npm i            # install dependencies
+npm run dev      # start the dev server (http://localhost:5173)
+npm test         # run the Vitest unit tests (acoustics, models, synthesis, layout, file I/O)
+npm run build    # type-check and build the static site into ./site/
+npm run preview  # serve the built site locally
 ```
 
-The built static site in `site/` uses relative asset paths (`base: './'`) so it can be hosted at `/` or under any subpath such as `/tuben/` (e.g. GitHub Pages) with no backend server.
+The build uses relative asset paths (`base: './'`), so `site/` can be hosted at `/` or under a subpath. The GitHub Pages deployment (`.github/workflows/pages.yml`) runs the tests, builds the site and publishes `site/` on every push to `main`.
 
 ## How to Use
 
@@ -117,3 +131,25 @@ Lossy models put F2+ below c(2k−1)/4L because of the radiation end correction,
 - **Wall, viscous/thermal, and radiation losses:** Original `tuben.py` used lossless Liljencrants–Fant (1975) with zero radiation end correction (`l[0] = 0`). The default model here adds Fant (1972) wall vibration, viscous/thermal losses, and baffle radiation impedance, which naturally raises low-F1 closed-tract resonances (e.g. `[i]` F1 rises from `171 Hz` to `243 Hz`, `[u]` F1 from `195 Hz` to `269 Hz`) and provides realistic 3-dB bandwidths.
 - **Table 1 vs Table 2 presets:** In the paper PDF, Table 1 prints five columns with the 3rd area repeated (`2.0 5.0 0.2 0.2 2.0`, `2.0 0.2 5.0 5.0 2.0`, `0.1 5.0 1.0 1.0 2.0`) alongside 4-tube lengths `[2, 6, 6, 2]` cm; these correspond to the 4-tube configurations in `tuben`'s README (`[2, 5, 0.2, 2]`, `[2, 0.2, 5, 2]`, `[0.1, 5, 1, 2]`). Table 2 reports the best fits from 50,000 randomized 4-tube configurations. Both the 4-tube presets and the multi-section Fant (1970) presets from the original GUI (`Tuben_new.py`) are included.
 - **Synthesis source:** Uses an LF (Liljencrants–Fant) glottal flow-derivative source with an editable f₀ contour and adjustable duration (default 1.0 s, flat 100 Hz) rather than a raw impulse train (`f₀ = 70 Hz`, 1.5 s in the desktop Python GUI).
+
+## Credits
+
+- **Original TubeN:** Jonas Beskow (KTH Royal Institute of Technology), [github.com/jbeskow/tuben](https://github.com/jbeskow/tuben) (MIT License): `tuben.py` (Liljencrants & Fant 1975 tube-to-formant computation) and the TubeN GUI / 3D-printing tools. The presets and the file format here follow that project.
+- **TubeN paper:** Zhang, K., Song, R., Tu, R., Edlund, J., Beskow, J., & Ekström, A. G. (2024). Modeling, synthesis and 3D printing of tube vocal tract models with a codeless graphical user interface. In *Proceedings from FONETIK 2024*, Stockholm, June 3–5, 2024 (pp. 155–160). Stockholm University. [Zenodo record 11396112](https://zenodo.org/records/11396112)
+- TubeN Online is a recreation for teaching and research and is not affiliated with the original authors' releases.
+
+## References
+
+- Badin, P., & Fant, G. (1984). Notes on vocal tract computation. *STL-QPSR*, 25(2–3), 53–108. KTH, Stockholm.
+- Fant, G. (1970). *Acoustic Theory of Speech Production* (2nd ed.). Mouton.
+- Fant, G. (1972). Vocal tract wall effects, losses, and resonance bandwidths. *STL-QPSR*, 13(2–3), 28–52.
+- Fant, G. (1995). The LF-model revisited. Transformations and frequency domain analysis. *STL-QPSR*, 36(2–3), 119–156.
+- Fant, G., Liljencrants, J., & Lin, Q. (1985). A four-parameter model of glottal flow. *STL-QPSR*, 26(4), 1–13.
+- Kelly, J. L., & Lochbaum, C. C. (1962). Speech synthesis. In *Proceedings of the Fourth International Congress on Acoustics*, Copenhagen, Paper G42.
+- Liljencrants, J., & Fant, G. (1975). Computer program for VT-resonance frequency calculations. *STL-QPSR*, 16(4), 15–20.
+- Mermelstein, P. (1973). Articulatory model for the study of speech production. *Journal of the Acoustical Society of America*, 53(4), 1070–1082.
+- Sondhi, M. M., & Schroeter, J. (1987). A hybrid time-frequency domain articulatory speech synthesizer. *IEEE Transactions on Acoustics, Speech, and Signal Processing*, 35(7), 955–967.
+
+## License
+
+MIT; see [LICENSE](LICENSE).

@@ -1,2 +1,20 @@
+# dependencies
 node_modules/
+
+# build output (GitHub Pages builds it in CI)
+site/
+dist/
+*.zip
+
+# caches / tooling
+.vite/
+.cache/
+coverage/
+*.log
+*.tsbuildinfo
+
+# OS / editor
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
